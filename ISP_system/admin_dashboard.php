@@ -1,5 +1,5 @@
 <?php
-session_start();
+session_start()
 require_once 'db.php';
 require_once 'mailer.php';
 
@@ -267,28 +267,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $stmt2 = $pdo->prepare("UPDATE users SET status = 'Active' WHERE user_id = :uid");
                 $stmt2->execute([':uid' => $uid]);
 
-                $message = "Client account #{$uid} successfully reconnected.";
-            }
-        } catch (\PDOException $e) {
-            $error = "Failed to reconnect account: " . $e->getMessage();
-        }
-    }
-
-    // 7. Rewind All Active Cycles by 1 Day
+    // 7. Rewind All Active Cycles by Custom Days
     if (isset($_POST['rewind_day_all'])) {
+        $shiftDays = max(1, min(365, (int)($_POST['shift_days'] ?? 1)));
         try {
-            $pdo->exec("UPDATE subscriptions SET due_date = (due_date + INTERVAL '1 day')::DATE WHERE COALESCE(status, 'Active') != 'Disconnected'");
-            $message = "Rewound billing cycles back by 1 day.";
+            $pdo->exec("UPDATE subscriptions SET due_date = (due_date + INTERVAL '{$shiftDays} days')::DATE WHERE COALESCE(status, 'Active') != 'Disconnected'");
+            $message = "Rewound billing cycles back by {$shiftDays} day(s).";
         } catch (\PDOException $e) {
             $error = "Failed to rewind billing cycles: " . $e->getMessage();
         }
     }
 
-    // 8. Fast-Forward All Active Cycles by 1 Day
+    // 8. Fast-Forward All Active Cycles by Custom Days
     if (isset($_POST['fast_forward_day_all'])) {
+        $shiftDays = max(1, min(365, (int)($_POST['shift_days'] ?? 1)));
         try {
-            $pdo->exec("UPDATE subscriptions SET due_date = (due_date - INTERVAL '1 day')::DATE WHERE COALESCE(status, 'Active') != 'Disconnected'");
-            $message = "Fast-forwarded billing cycles by 1 day.";
+            $pdo->exec("UPDATE subscriptions SET due_date = (due_date - INTERVAL '{$shiftDays} days')::DATE WHERE COALESCE(status, 'Active') != 'Disconnected'");
+            $message = "Fast-forwarded billing cycles by {$shiftDays} day(s).";
         } catch (\PDOException $e) {
             $error = "Failed to fast-forward billing cycles: " . $e->getMessage();
         }
@@ -304,7 +299,10 @@ try {
                     s.grace_days,
                     s.grace_notice_sent,
                     s.disconnection_notice_sent,
-                    COALESCE(s.status, u.status) AS sub_status,
+                    CASE 
+                        WHEN s.status = 'Disconnected' OR u.status = 'Disconnected' THEN 'Disconnected'
+                        ELSE COALESCE(s.status, u.status, 'Active')
+                    END AS sub_status,
                     (s.due_date + (s.grace_days || ' days')::INTERVAL)::DATE AS grace_until_date,
                     u.user_id,
                     u.fullname,
@@ -315,7 +313,9 @@ try {
                    JOIN users u ON s.user_id = u.user_id
                    JOIN promos p ON s.promo_id = p.promos_id
                    WHERE u.role != 'admin'
-                   ORDER BY s.due_date ASC";
+                   ORDER BY 
+                     CASE WHEN s.status = 'Disconnected' OR u.status = 'Disconnected' THEN 0 ELSE 1 END,
+                     s.due_date ASC";
     $subscriberRecords = $pdo->query($clientsSql)->fetchAll();
 
     // Fetch All Transactions
@@ -464,19 +464,19 @@ $hLast30 = max(18, (int)round(($colLast30 / $maxCol) * 115));
             <div data-pane="dashboard">
                 <!-- 6-Card KPI Strip -->
                 <div class="stats">
-                    <div class="gl card stat">
+                    <div class="gl card stat" style="cursor:pointer;" data-nav-view="subscribers">
                         <span class="lbl">Subscribers</span>
                         <b><?= (int)$totalSubscribersCount ?></b>
                     </div>
-                    <div class="gl card stat g">
+                    <div class="gl card stat g" style="cursor:pointer;" data-nav-view="subscribers">
                         <span class="lbl">Active</span>
                         <b><?= (int)$activeCount ?></b>
                     </div>
-                    <div class="gl card stat o">
+                    <div class="gl card stat o" style="cursor:pointer;" data-nav-view="overdue">
                         <span class="lbl">Overdue</span>
                         <b><?= (int)$overdueCount ?></b>
                     </div>
-                    <div class="gl card stat r">
+                    <div class="gl card stat r" style="cursor:pointer; text-align:left;" data-nav-view="disconnected">
                         <span class="lbl">Disconnected</span>
                         <b><?= (int)$disconnectedCount ?></b>
                     </div>
@@ -585,11 +585,10 @@ $hLast30 = max(18, (int)round(($colLast30 / $maxCol) * 115));
                     </div>
                     <div class="row gap-8">
                         <input type="text" class="inp" placeholder="Search clients" data-table-search="#clientsTable">
-                        <form action="admin_dashboard.php" method="POST">
-                            <button type="submit" name="rewind_day_all" class="btn ghost" title="Rewind billing cycle back by 1 day">&laquo; Day Back (-1d)</button>
-                        </form>
-                        <form action="admin_dashboard.php" method="POST">
-                            <button type="submit" name="fast_forward_day_all" class="btn ghost" title="Advance billing cycle forward by 1 day">Fast-Forward Day (+1d) &raquo;</button>
+                        <form action="admin_dashboard.php" method="POST" class="action-row">
+                            <button type="submit" name="rewind_day_all" class="btn ghost" title="Rewind billing cycles back">&laquo; Day Back</button>
+                            <input type="number" name="shift_days" value="1" min="1" max="365" class="grace-input" title="Number of days to shift" required>
+                            <button type="submit" name="fast_forward_day_all" class="btn ghost" title="Fast-forward billing cycles">Fast-Forward &raquo;</button>
                         </form>
                         <form action="admin_dashboard.php" method="POST">
                             <button type="submit" name="send_bulk_due_notices" class="btn">Send Bulk Due Notices</button>
@@ -614,9 +613,12 @@ $hLast30 = max(18, (int)round(($colLast30 / $maxCol) * 115));
                         <tbody>
                             <?php foreach ($subscriberRecords as $client): ?>
                                 <?php
-                                    $isOverdueRow = ($client['sub_status'] === 'Disconnected' || strtotime($client['due_date']) < strtotime('today'));
+                                    $isDisconnectedRow = ($client['sub_status'] === 'Disconnected');
+                                    $isPastDueRow = (!$isDisconnectedRow && strtotime($client['due_date']) < strtotime('today'));
+                                    $isOverdueRow = ($isDisconnectedRow || $isPastDueRow);
+                                    $displayStatus = $isDisconnectedRow ? 'Disconnected' : ($isPastDueRow ? 'Overdue' : $client['sub_status']);
                                 ?>
-                                <tr data-overdue="<?= $isOverdueRow ? '1' : '0' ?>">
+                                <tr data-overdue="<?= $isOverdueRow ? '1' : '0' ?>" data-disconnected="<?= $isDisconnectedRow ? '1' : '0' ?>">
                                     <td data-l="Client">
                                         <strong><?= htmlspecialchars($client['fullname']) ?></strong>
                                         <small><?= htmlspecialchars($client['email']) ?></small>
@@ -634,8 +636,8 @@ $hLast30 = max(18, (int)round(($colLast30 / $maxCol) * 115));
                                         <small>(+<?= htmlspecialchars($client['grace_days']) ?> Days)</small>
                                     </td>
                                     <td data-l="Status">
-                                        <span class="chip <?= htmlspecialchars($client['sub_status']) ?>"><?= htmlspecialchars($client['sub_status']) ?></span>
-                                        <?php if (!empty($client['disconnection_notice_sent'])): ?>
+                                        <span class="chip <?= htmlspecialchars($displayStatus) ?>"><?= htmlspecialchars($displayStatus) ?></span>
+                                        <?php if (!empty($client['disconnection_notice_sent']) && !$isDisconnectedRow): ?>
                                             <small class="text-danger bold">Disc. notice sent</small>
                                         <?php endif; ?>
                                     </td>
@@ -648,11 +650,11 @@ $hLast30 = max(18, (int)round(($colLast30 / $maxCol) * 115));
                                     </td>
                                     <td class="r">
                                         <div class="action-row">
-                                            <form action="admin_dashboard.php" method="POST">
-                                                <input type="hidden" name="subscriptions_id" value="<?= (int)$client['subscriptions_id'] ?>">
-                                                <button type="submit" name="send_disconnection_notice" class="btn sm ghost">Notice Disc.</button>
-                                            </form>
-                                            <?php if ($client['sub_status'] !== 'Disconnected'): ?>
+                                            <?php if (!$isDisconnectedRow): ?>
+                                                <form action="admin_dashboard.php" method="POST">
+                                                    <input type="hidden" name="subscriptions_id" value="<?= (int)$client['subscriptions_id'] ?>">
+                                                    <button type="submit" name="send_disconnection_notice" class="btn sm ghost">Notice Disc.</button>
+                                                </form>
                                                 <button type="button" class="btn sm danger" data-confirm-disconnect="<?= (int)$client['subscriptions_id'] ?>" data-client-name="<?= htmlspecialchars($client['fullname']) ?>">Disconnect</button>
                                             <?php else: ?>
                                                 <form action="admin_dashboard.php" method="POST">
@@ -826,6 +828,7 @@ $hLast30 = max(18, (int)round(($colLast30 / $maxCol) * 115));
         subscribers: 'Subscribers',
         billing: 'Billing',
         overdue: 'Overdue & Disconnections',
+        disconnected: 'Disconnected Accounts',
         reports: 'Reports'
     };
 
@@ -842,11 +845,17 @@ $hLast30 = max(18, (int)round(($colLast30 / $maxCol) * 115));
 
         panes.forEach(function (pane) {
             const p = pane.getAttribute('data-pane');
-            const showSubscribersPane = (view === 'subscribers' || view === 'overdue') && p === 'subscribers';
+            const showSubscribersPane = (view === 'subscribers' || view === 'overdue' || view === 'disconnected') && p === 'subscribers';
             pane.hidden = !(p === view || showSubscribersPane);
         });
 
-        if (view === 'overdue') {
+        if (view === 'disconnected') {
+            clientsHeading.textContent = 'Disconnected Accounts';
+            clientsSubheading.textContent = 'Showing suspended/disconnected accounts ready for reconnection.';
+            clientRows.forEach(function (row) {
+                row.style.display = row.getAttribute('data-disconnected') === '1' ? '' : 'none';
+            });
+        } else if (view === 'overdue') {
             clientsHeading.textContent = 'Overdue & Disconnected Accounts';
             clientsSubheading.textContent = 'Showing accounts past due date or currently disconnected.';
             clientRows.forEach(function (row) {
@@ -860,9 +869,10 @@ $hLast30 = max(18, (int)round(($colLast30 / $maxCol) * 115));
             });
         }
 
+        const activeNav = (view === 'disconnected') ? 'overdue' : view;
         navTriggers.forEach(function (btn) {
             if (btn.classList.contains('nv') || btn.classList.contains('bn')) {
-                btn.classList.toggle('on', btn.getAttribute('data-nav-view') === view);
+                btn.classList.toggle('on', btn.getAttribute('data-nav-view') === activeNav);
             }
         });
 
