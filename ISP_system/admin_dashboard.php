@@ -276,13 +276,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     // 7. Set Due Date to 2 Days From Now (for testing Bulk Due Notices)
     if (isset($_POST['simulate_due_soon'])) {
+    // 7. Fast-Forward Billing Cycle by 15 Days (Single Subscriber)
+    if (isset($_POST['fast_forward_sub'])) {
         try {
             $sub_id = (int)$_POST['subscriptions_id'];
-            $stmt = $pdo->prepare("UPDATE subscriptions SET due_date = CURRENT_DATE + INTERVAL '2 days', grace_notice_sent = false WHERE subscriptions_id = :id");
+            $stmt = $pdo->prepare("UPDATE subscriptions SET due_date = (due_date - INTERVAL '15 days')::DATE WHERE subscriptions_id = :id");
             $stmt->execute([':id' => $sub_id]);
-            $message = "Subscription #{$sub_id} due date set to 2 days from today. You can now test 'Send Bulk Due Notices'!";
+            $message = "Billing cycle fast-forwarded by 15 days for subscription #{$sub_id}.";
         } catch (\PDOException $e) {
-            $error = "Failed to update due date: " . $e->getMessage();
+            $error = "Failed to fast-forward cycle: " . $e->getMessage();
+        }
+    }
+
+    // 8. Fast-Forward All Active Cycles by 15 Days
+    if (isset($_POST['fast_forward_all'])) {
+        try {
+            $pdo->exec("UPDATE subscriptions SET due_date = (due_date - INTERVAL '15 days')::DATE WHERE COALESCE(status, 'Active') != 'Disconnected'");
+            $message = "All active billing cycles fast-forwarded by 15 days.";
+        } catch (\PDOException $e) {
+            $error = "Failed to fast-forward billing cycles: " . $e->getMessage();
         }
     }
 }
@@ -578,6 +590,9 @@ $hLast30 = max(18, (int)round(($colLast30 / $maxCol) * 115));
                     <div class="row gap-8">
                         <input type="text" class="inp" placeholder="Search clients" data-table-search="#clientsTable">
                         <form action="admin_dashboard.php" method="POST">
+                            <button type="submit" name="fast_forward_all" class="btn ghost" title="Advance billing cycle by 15 days">Fast-Forward +15d</button>
+                        </form>
+                        <form action="admin_dashboard.php" method="POST">
                             <button type="submit" name="send_bulk_due_notices" class="btn">Send Bulk Due Notices</button>
                         </form>
                     </div>
@@ -636,7 +651,7 @@ $hLast30 = max(18, (int)round(($colLast30 / $maxCol) * 115));
                                         <div class="action-row">
                                             <form action="admin_dashboard.php" method="POST">
                                                 <input type="hidden" name="subscriptions_id" value="<?= (int)$client['subscriptions_id'] ?>">
-                                                <button type="submit" name="simulate_due_soon" class="btn sm ghost" title="Set due date to 2 days from today for testing">Test Due</button>
+                                                <button type="submit" name="fast_forward_sub" class="btn sm ghost" title="Advance billing cycle by 15 days">&raquo; +15d</button>
                                             </form>
                                             <form action="admin_dashboard.php" method="POST">
                                                 <input type="hidden" name="subscriptions_id" value="<?= (int)$client['subscriptions_id'] ?>">
