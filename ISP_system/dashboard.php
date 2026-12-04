@@ -68,7 +68,15 @@ if ($hasPlan && !empty($client['due_date'])) {
 
 // Check latest payment status to show "Done Paying" when admin accepts payment
 $latestTxn = !empty($transactions) ? $transactions[0] : null;
-$isDonePaying = ($hasPlan && $latestTxn && $latestTxn['status'] === 'Completed' && $daysLeft !== null && $daysLeft > 15);
+$latestCompletedTxn = null;
+foreach ($transactions as $tItem) {
+    if ($tItem['status'] === 'Completed') {
+        $latestCompletedTxn = $tItem;
+        break;
+    }
+}
+$paidRecently = ($latestCompletedTxn !== null && (time() - strtotime($latestCompletedTxn['created_at'])) <= 30 * 86400);
+$isDonePaying = ($hasPlan && $paidRecently && ($daysLeft === null || $daysLeft > 0));
 $hasPendingPayment = ($latestTxn && $latestTxn['status'] === 'Pending');
 $hasRejectedPayment = ($latestTxn && $latestTxn['status'] === 'Failed');
 
@@ -206,12 +214,14 @@ $initial = function_exists('mb_substr')
                                 <span class="orb <?= htmlspecialchars($serviceState) ?>"></span>
                                 <b><?= htmlspecialchars($serviceState) ?></b>
                                 <?php if ($isDonePaying): ?>
-                                    <span class="chip Completed">Done Paying</span>
+                                    <span class="chip Completed">Paid &middot; Done Paying</span>
                                 <?php elseif ($hasPendingPayment): ?>
                                     <span class="chip Pending">Payment Verifying</span>
+                                <?php else: ?>
+                                    <span class="chip Unpaid">Unpaid</span>
                                 <?php endif; ?>
                                 <span class="mut push-right">
-                                    <?= htmlspecialchars($client['promo_name']) ?> · <?= htmlspecialchars($client['speed_mbps']) ?> Mbps
+                                    <?= htmlspecialchars($client['promo_name']) ?> &middot; <?= htmlspecialchars($client['speed_mbps']) ?> Mbps
                                 </span>
                             </div>
 
@@ -265,7 +275,7 @@ $initial = function_exists('mb_substr')
 
                             <div class="tiles">
                                 <?php if ($isDonePaying): ?>
-                                    <a href="generate_receipt.php?id=<?= (int)$latestTxn['transaction_id'] ?>" target="_blank" rel="noopener" class="btn">Latest Receipt</a>
+                                    <a href="generate_receipt.php?id=<?= (int)$latestCompletedTxn['transaction_id'] ?>" target="_blank" rel="noopener" class="btn">Latest Receipt</a>
                                 <?php elseif ($hasPendingPayment): ?>
                                     <button type="button" class="btn ghost" data-client-view="receipts">Verifying Payment...</button>
                                 <?php else: ?>
