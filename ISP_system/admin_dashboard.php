@@ -149,11 +149,12 @@ try {
                     s.subscriptions_id, s.user_id, s.monthly_bill, s.due_date, s.grace_days, 
                     (s.due_date + (s.grace_days || ' days')::INTERVAL)::DATE AS grace_until_date,
                     COALESCE(s.status, 'Active') AS sub_status, s.grace_notice_sent, s.disconnection_notice_sent,
-                    u.fullname, u.email,
+                    u.fullname, u.email, u.role,
                     p.name AS promo_name, p.speed_mbps
                    FROM subscriptions s
                    JOIN users u ON s.user_id = u.user_id
                    JOIN promos p ON s.promo_id = p.promos_id
+                   WHERE u.role != 'admin' AND u.user_id != " . (int)$_SESSION['user_id'] . "
                    ORDER BY s.due_date ASC";
     $subscribedClients = $pdo->query($clientsSql)->fetchAll();
 
@@ -177,7 +178,11 @@ $initial = function_exists('mb_substr')
 $subscriberRecords = array_values(array_filter($subscribedClients, function ($client) {
     $name = strtolower(trim($client['fullname'] ?? ''));
     $email = strtolower(trim($client['email'] ?? ''));
-    return $name !== 'system administrator' && $name !== 'administrator' && $email !== 'admin@isp.com';
+    $role = strtolower(trim($client['role'] ?? ''));
+    return $role !== 'admin'
+        && (int)$client['user_id'] !== (int)($_SESSION['user_id'] ?? 0)
+        && strpos($name, 'admin') === false
+        && $email !== 'admin@isp.com';
 }));
 
 // Derived visual values from existing fetched arrays (zero extra SQL queries)
@@ -616,7 +621,7 @@ $hLast30 = max(18, (int)round(($colLast30 / $maxCol) * 115));
 </div>
 
 <!-- Glassmorphic Disconnect Confirmation Modal -->
-<div class="ov" id="disconnectModal" hidden>
+<div class="ov" id="disconnectModal" style="display: none;" hidden>
     <div class="gl md">
         <h3>Confirm Disconnection</h3>
         <p class="mut mt-14">Are you sure you want to disconnect <strong id="disconnectClientLabel">this account</strong>? Their internet access status will be set to Disconnected.</p>
@@ -696,17 +701,22 @@ $hLast30 = max(18, (int)round(($colLast30 / $maxCol) * 115));
             subInput.value = btn.getAttribute('data-confirm-disconnect');
             nameLabel.textContent = btn.getAttribute('data-client-name') || 'this account';
             modal.hidden = false;
+            modal.style.display = 'grid';
         });
     });
 
     if (cancelBtn) {
         cancelBtn.addEventListener('click', function () {
             modal.hidden = true;
+            modal.style.display = 'none';
         });
     }
     if (modal) {
         modal.addEventListener('click', function (e) {
-            if (e.target === modal) modal.hidden = true;
+            if (e.target === modal) {
+                modal.hidden = true;
+                modal.style.display = 'none';
+            }
         });
     }
 
