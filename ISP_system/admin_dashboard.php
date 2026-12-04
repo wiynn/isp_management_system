@@ -280,6 +280,90 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 }
+
+try {
+    // Fetch Subscribed Clients & Calculate Grace Period Dates
+    $clientsSql = "SELECT 
+                    s.subscriptions_id,
+                    s.monthly_bill,
+                    s.due_date,
+                    s.grace_days,
+                    s.grace_notice_sent,
+                    s.disconnection_notice_sent,
+                    COALESCE(s.status, u.status) AS sub_status,
+                    (s.due_date + (s.grace_days || ' days')::INTERVAL)::DATE AS grace_until_date,
+                    u.user_id,
+                    u.fullname,
+                    u.email,
+                    p.name AS promo_name,
+                    p.speed_mbps
+                   FROM subscriptions s
+                   JOIN users u ON s.user_id = u.user_id
+                   JOIN promos p ON s.promo_id = p.promos_id
+                   WHERE u.role != 'admin'
+                   ORDER BY s.due_date ASC";
+    $subscriberRecords = $pdo->query($clientsSql)->fetchAll();
+
+    // Fetch All Transactions
+    $txnSql = "SELECT t.*, u.fullname 
+               FROM transactions t 
+               JOIN users u ON t.user_id = u.user_id 
+               ORDER BY t.created_at DESC";
+    $transactions = $pdo->query($txnSql)->fetchAll();
+
+    // Overview KPI metrics
+    $totalSubscribersCount = count($subscriberRecords);
+    $activeCount = 0;
+    $overdueCount = 0;
+    $disconnectedCount = 0;
+    $outstandingTotal = 0.0;
+
+    foreach ($subscriberRecords as $subRow) {
+        $st = $subRow['sub_status'];
+        if ($st === 'Disconnected') {
+            $disconnectedCount++;
+        } elseif (strtotime($subRow['due_date']) < strtotime('today')) {
+            $overdueCount++;
+            $activeCount++;
+        } else {
+            $activeCount++;
+        }
+        if ($st !== 'Disconnected') {
+            $outstandingTotal += (float)$subRow['monthly_bill'];
+        }
+    }
+
+    // Collection buckets (Last 30, 31-60, 61-90 days)
+    $colLast30 = 0.0;
+    $col31to60 = 0.0;
+    $col61to90 = 0.0;
+    $pendingTxns = 0;
+    $nowTs = time();
+
+    foreach ($transactions as $tRow) {
+        if ($tRow['status'] === 'Pending') {
+            $pendingTxns++;
+        } elseif ($tRow['status'] === 'Completed') {
+            $ageDays = ($nowTs - strtotime($tRow['created_at'])) / 86400;
+            $amt = (float)$tRow['amount'];
+            if ($ageDays <= 30) {
+                $colLast30 += $amt;
+            } elseif ($ageDays <= 60) {
+                $col31to60 += $amt;
+            } elseif ($ageDays <= 90) {
+                $col61to90 += $amt;
+            }
+        }
+    }
+} catch (\PDOException $e) {
+    die("Admin Dashboard Query Error: " . $e->getMessage());
+}
+
+$displayName = $_SESSION['fullname'] ?? 'Admin';
+$initial = function_exists('mb_substr')
+    ? mb_strtoupper(mb_substr($displayName, 0, 1))
+    : strtoupper(substr($displayName, 0, 1));
+
 $maxCol = max($colLast30, $col31to60, $col61to90, 1);
 $h61to90 = max(18, (int)round(($col61to90 / $maxCol) * 115));
 $h31to60 = max(18, (int)round(($col31to60 / $maxCol) * 115));
