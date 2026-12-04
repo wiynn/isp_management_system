@@ -63,7 +63,7 @@ $promos = $pdo->query("SELECT * FROM promos ORDER BY price ASC")->fetchAll();
         <a href="#about" class="nav-item">About Us</a>
         <a href="#plans" class="nav-item">Plans</a>
         <a href="#inquiry" class="nav-item">Inquire</a>
-        <a href="login.php" class="btn sm ghost">Client Login</a>
+        <a href="login.php" class="btn sm ghost">Login</a>
         <a href="register.php" class="btn sm">Register</a>
     </nav>
 </header>
