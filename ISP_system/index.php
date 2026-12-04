@@ -90,7 +90,7 @@ $promos = $pdo->query("SELECT * FROM promos ORDER BY price ASC")->fetchAll();
         <div class="gl fm">
             <h2>Manage your connection</h2>
             <p class="mut mb-20">Sign in to pay your bill, change your plan and download official receipts.</p>
-            <a href="login.php" class="btn">Client Login</a>
+            <a href="login.php" class="btn">Login</a>
             <a href="register.php" class="btn ghost mt-15">Create an account</a>
         </div>
     </section>
