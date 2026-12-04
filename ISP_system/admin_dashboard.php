@@ -274,8 +274,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 
-    // 7. Fast-Forward Billing Cycle by 15 Days (Single Subscriber)
-    if (isset($_POST['fast_forward_sub'])) {
     // 7. Rewind All Active Cycles by 1 Day
     if (isset($_POST['rewind_day_all'])) {
         try {
