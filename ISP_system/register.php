@@ -5,15 +5,64 @@ require_once 'db.php';
 $error = '';
 $success = '';
 
+/**
+ * Send real verification email via Brevo HTTP API (works on Render free tier).
+ * Falls back gracefully if BREVO_API_KEY is not configured yet.
+ */
+function sendRealVerificationEmail(string $toEmail, string $toName, string $verifyLink): bool {
+    $apiKey = getenv('BREVO_API_KEY');
+    $senderEmail = getenv('SENDER_EMAIL');
+    if (empty($apiKey) || empty($senderEmail)) {
+        return false;
+    }
+
+    $payload = [
+        'sender' => ['name' => 'XREADYSAGE Mini ISP', 'email' => $senderEmail],
+        'to' => [['email' => $toEmail, 'name' => $toName]],
+        'subject' => 'Verify your XREADYSAGE ISP account',
+        'htmlContent' => "
+            <div style='font-family:Inter,Arial,sans-serif;max-width:480px;margin:auto;padding:24px;border:1px solid #e2e8f0;border-radius:16px;'>
+                <h2 style='color:#10203f;margin-bottom:8px;'>Welcome, " . htmlspecialchars($toName) . "!</h2>
+                <p style='color:#475569;font-size:14px;'>Please verify your email address to activate your XREADYSAGE Mini ISP account and sign in:</p>
+                <p style='margin:24px 0;'>
+                    <a href='{$verifyLink}' style='display:inline-block;padding:12px 24px;background:#3b82f6;color:#ffffff;text-decoration:none;border-radius:12px;font-weight:600;'>Verify Email Address</a>
+                </p>
+                <p style='color:#64748b;font-size:12px;'>Or copy and paste this link into your browser:<br>{$verifyLink}</p>
+            </div>
+        "
+    ];
+
+    $ch = curl_init('https://api.brevo.com/v3/smtp/email');
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_POST => true,
+        CURLOPT_HTTPHEADER => [
+            'accept: application/json',
+            'api-key: ' . $apiKey,
+            'content-type: application/json'
+        ],
+        CURLOPT_POSTFIELDS => json_encode($payload)
+    ]);
+    curl_exec($ch);
+    $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+
+    return $httpCode >= 200 && $httpCode < 300;
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $fullname = trim($_POST['fullname']);
+    $firstname = trim($_POST['firstname']);
+    $lastname = trim($_POST['lastname']);
+    $fullname = trim($firstname . ' ' . $lastname);
     $email = trim($_POST['email']);
     $phone = trim($_POST['phone']);
     $address = trim($_POST['address']);
     $password = $_POST['password'];
     $confirm_password = $_POST['confirm_password'];
 
-    if ($password !== $confirm_password) {
+    if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        $error = "Please enter a valid email address.";
+    } elseif ($password !== $confirm_password) {
         $error = "Passwords do not match.";
     } elseif (strlen($password) < 6) {
         $error = "Password must be at least 6 characters long.";
@@ -29,24 +78,33 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $hashed_password = password_hash($password, PASSWORD_DEFAULT);
                 $verification_token = bin2hex(random_bytes(16));
 
-                // Insert User Record with Verification Token
+                // Insert User Record with firstname, lastname, fullname & Verification Token
                 $stmt = $pdo->prepare("
-                    INSERT INTO users (fullname, email, phone, address, password, role, status, verification_token, is_verified) 
-                    VALUES (:fullname, :email, :phone, :address, :password, 'client', 'Active', :token, false)
+                    INSERT INTO users (firstname, lastname, fullname, email, phone, address, password, role, status, verification_token, is_verified) 
+                    VALUES (:firstname, :lastname, :fullname, :email, :phone, :address, :password, 'client', 'Active', :token, false)
                 ");
                 $stmt->execute([
-                    ':fullname' => $fullname,
-                    ':email'    => $email,
-                    ':phone'    => $phone,
-                    ':address'  => $address,
-                    ':password' => $hashed_password,
-                    ':token'    => $verification_token
+                    ':firstname' => $firstname,
+                    ':lastname'  => $lastname,
+                    ':fullname'  => $fullname,
+                    ':email'     => $email,
+                    ':phone'     => $phone,
+                    ':address'   => $address,
+                    ':password'  => $hashed_password,
+                    ':token'     => $verification_token
                 ]);
 
-                // Verification Link (In local environment, simulating email sent)
-                $verify_link = "http://localhost/ISP_system/verify.php?token=" . $verification_token;
-                
-                $success = "Registration successful! <br>A confirmation link was simulated: <a href='{$verify_link}' target='_blank' class='link-primary'>Click here to verify your account</a>";
+                // Build Verification URL automatically from APP_URL or current host
+                $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+                $defaultBase = $scheme . '://' . ($_SERVER['HTTP_HOST'] ?? 'localhost') . rtrim(dirname($_SERVER['SCRIPT_NAME']), '/\\');
+                $baseUrl = rtrim(getenv('APP_URL') ?: $defaultBase, '/');
+                $verify_link = $baseUrl . "/verify.php?token=" . urlencode($verification_token);
+
+                if (sendRealVerificationEmail($email, $fullname, $verify_link)) {
+                    $success = "Registration successful! Please check your inbox (and Spam folder) at <strong>" . htmlspecialchars($email) . "</strong> and click the verification link before signing in.";
+                } else {
+                    $success = "Registration successful! <br>Click to verify your account: <a href='{$verify_link}' target='_blank' class='link-primary'>Verify Email Now</a>";
+                }
             }
         } catch (\PDOException $e) {
             $error = "Registration failed: " . $e->getMessage();
@@ -110,17 +168,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         <form action="register.php" method="POST">
             <div class="form-grid">
-                <label>Full Name
-                    <input type="text" name="fullname" required>
+                <label>First Name
+                    <input type="text" name="firstname" required>
                 </label>
-                <label>Email Address
+                <label>Last Name
+                    <input type="text" name="lastname" required>
+                </label>
+                <label class="span2">Email Address
                     <input type="email" name="email" required>
                 </label>
-                <label>Phone Number
+                <label class="span2">Phone Number
                     <input type="text" name="phone" placeholder="09123456789" required>
                 </label>
                 <label class="span2">Installation Address
-                    <textarea name="address" rows="2" required></textarea>
+                    <input type="text" name="address" required>
                 </label>
                 <label>Password
                     <input type="password" name="password" required>
