@@ -173,11 +173,18 @@ $initial = function_exists('mb_substr')
     ? mb_strtoupper(mb_substr($displayName, 0, 1))
     : strtoupper(substr($displayName, 0, 1));
 
+// Exclude administrator account from subscriber tracking & counts
+$subscriberRecords = array_values(array_filter($subscribedClients, function ($client) {
+    $name = strtolower(trim($client['fullname'] ?? ''));
+    $email = strtolower(trim($client['email'] ?? ''));
+    return $name !== 'system administrator' && $name !== 'administrator' && $email !== 'admin@isp.com';
+}));
+
 // Derived visual values from existing fetched arrays (zero extra SQL queries)
-$totalSubscribersCount = count($subscribedClients);
+$totalSubscribersCount = count($subscriberRecords);
 $overdueCount = 0;
 $outstandingTotal = 0.0;
-foreach ($subscribedClients as $sc) {
+foreach ($subscriberRecords as $sc) {
     if ($sc['sub_status'] !== 'Disconnected' && strtotime($sc['due_date']) < strtotime('today')) {
         $overdueCount++;
     }
@@ -247,11 +254,11 @@ $hLast30 = max(18, (int)round(($colLast30 / $maxCol) * 115));
             <div class="wm"><p><b>XREADY</b><span>SAGE</span></p><small>MINI ISP</small></div>
         </a>
         <nav>
-            <a href="#dashboard-top" class="nv on"><svg class="ic" viewBox="0 0 24 24"><path d="M3 11l9-8 9 8v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg>Dashboard</a>
-            <a href="#clients" class="nv"><svg class="ic" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M23 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></svg>Subscribers</a>
-            <a href="#payments" class="nv"><svg class="ic" viewBox="0 0 24 24"><path d="M2 6h20v12H2zM2 10h20"/></svg>Billing</a>
-            <a href="#clients" class="nv"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>Overdue</a>
-            <a href="#collections-overview" class="nv"><svg class="ic" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8M10 9H8"/></svg>Reports</a>
+            <button type="button" class="nv on" data-nav-view="dashboard"><svg class="ic" viewBox="0 0 24 24"><path d="M3 11l9-8 9 8v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg>Dashboard</button>
+            <button type="button" class="nv" data-nav-view="subscribers"><svg class="ic" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M23 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></svg>Subscribers</button>
+            <button type="button" class="nv" data-nav-view="billing"><svg class="ic" viewBox="0 0 24 24"><path d="M2 6h20v12H2zM2 10h20"/></svg>Billing</button>
+            <button type="button" class="nv" data-nav-view="overdue"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>Overdue</button>
+            <button type="button" class="nv" data-nav-view="reports"><svg class="ic" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8M10 9H8"/></svg>Reports</button>
         </nav>
         <div class="sp"></div>
         <a href="logout.php" class="nv"><svg class="ic" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>Sign out</a>
@@ -260,7 +267,7 @@ $hLast30 = max(18, (int)round(($colLast30 / $maxCol) * 115));
     <main id="dashboard-top">
         <header class="top">
             <div>
-                <h1>Dashboard</h1>
+                <h1 id="pageTitle">Dashboard</h1>
                 <p><?= date('M j, Y') ?></p>
             </div>
             <div class="row gap-8">
@@ -284,123 +291,129 @@ $hLast30 = max(18, (int)round(($colLast30 / $maxCol) * 115));
                 <div class="alert bad"><?= htmlspecialchars($error) ?></div>
             <?php endif; ?>
 
-            <!-- 6-Card KPI Strip (matches screenshot layout) -->
-            <div class="stats">
-                <div class="gl card stat">
-                    <span class="lbl">Subscribers</span>
-                    <b><?= (int)$totalSubscribersCount ?></b>
+            <!-- VIEW 1: DASHBOARD OVERVIEW -->
+            <div data-pane="dashboard">
+                <!-- 6-Card KPI Strip (matches screenshot layout) -->
+                <div class="stats">
+                    <div class="gl card stat">
+                        <span class="lbl">Subscribers</span>
+                        <b><?= (int)$totalSubscribersCount ?></b>
+                    </div>
+                    <div class="gl card stat g">
+                        <span class="lbl">Active</span>
+                        <b><?= (int)$activeCount ?></b>
+                    </div>
+                    <div class="gl card stat o">
+                        <span class="lbl">Overdue</span>
+                        <b><?= (int)$overdueCount ?></b>
+                    </div>
+                    <div class="gl card stat r">
+                        <span class="lbl">Disconnected</span>
+                        <b><?= (int)$disconnectedCount ?></b>
+                    </div>
+                    <div class="gl card stat">
+                        <span class="lbl">Collected, last 30 days</span>
+                        <b>₱<?= number_format($colLast30, 0) ?></b>
+                    </div>
+                    <div class="gl card stat">
+                        <span class="lbl">Outstanding</span>
+                        <b>₱<?= number_format($outstandingTotal, 0) ?></b>
+                    </div>
                 </div>
-                <div class="gl card stat g">
-                    <span class="lbl">Active</span>
-                    <b><?= (int)$activeCount ?></b>
-                </div>
-                <div class="gl card stat o">
-                    <span class="lbl">Overdue</span>
-                    <b><?= (int)$overdueCount ?></b>
-                </div>
-                <div class="gl card stat r">
-                    <span class="lbl">Disconnected</span>
-                    <b><?= (int)$disconnectedCount ?></b>
-                </div>
-                <div class="gl card stat">
-                    <span class="lbl">Collected, last 30 days</span>
-                    <b>₱<?= number_format($colLast30, 0) ?></b>
-                </div>
-                <div class="gl card stat">
-                    <span class="lbl">Outstanding</span>
-                    <b>₱<?= number_format($outstandingTotal, 0) ?></b>
-                </div>
-            </div>
 
-            <!-- 5-Step Collection Workflow Card -->
-            <div class="gl card">
-                <h3>Collection workflow</h3>
-                <small>The monthly routine, from records to disconnection.</small>
-                <div class="flow">
-                    <a href="#clients">
-                        <em>1</em>
-                        <span><b>Subscriber records</b><small><?= (int)$totalSubscribersCount ?> accounts</small></span>
-                    </a>
-                    <form action="admin_dashboard.php" method="POST">
-                        <button type="submit" name="send_bulk_due_notices">
-                            <em>2</em>
-                            <span><b>Send bulk due notice</b><small><?= (int)$totalSubscribersCount ?> with balances</small></span>
+                <!-- 5-Step Collection Workflow Card -->
+                <div class="gl card">
+                    <h3>Collection workflow</h3>
+                    <small>The monthly routine, from records to disconnection.</small>
+                    <div class="flow">
+                        <button type="button" data-nav-view="subscribers">
+                            <em>1</em>
+                            <span><b>Subscriber records</b><small><?= (int)$totalSubscribersCount ?> accounts</small></span>
                         </button>
-                    </form>
-                    <a href="#payments">
-                        <em>3</em>
-                        <span><b>Payment received?</b><small><?= (int)$pendingTxns ?> pending verification</small></span>
-                    </a>
-                    <a href="#clients">
-                        <em>4</em>
-                        <span><b>Overdue accounts and days</b><small><?= (int)$overdueCount ?> overdue</small></span>
-                    </a>
-                    <a href="#clients">
-                        <em>5</em>
-                        <span><b>Grace, notice, disconnect</b><small><?= (int)$disconnectedCount ?> disconnected</small></span>
-                    </a>
-                </div>
-            </div>
-
-            <!-- Two-Column Overview: Collections Chart + Quick Actions & Recent Payments -->
-            <div id="collections-overview" class="grid2">
-                <!-- Left Card: Collections Bar Chart -->
-                <div class="gl card">
-                    <h3>Collections</h3>
-                    <div class="bars">
-                        <div>
-                            <i style="height: <?= $h61to90 ?>px"></i>
-                            <b>₱<?= number_format($col61to90, 0) ?></b>
-                            <small>61–90 days ago</small>
-                        </div>
-                        <div>
-                            <i style="height: <?= $h31to60 ?>px"></i>
-                            <b>₱<?= number_format($col31to60, 0) ?></b>
-                            <small>31–60 days ago</small>
-                        </div>
-                        <div>
-                            <i style="height: <?= $hLast30 ?>px"></i>
-                            <b>₱<?= number_format($colLast30, 0) ?></b>
-                            <small>Last 30 days</small>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Right Card: Quick Actions & Recent Payments -->
-                <div class="gl card">
-                    <h3>Quick actions</h3>
-                    <div class="qa">
-                        <a href="#payments" class="btn block">Verify pending payments (<?= (int)$pendingTxns ?>)</a>
-                        <a href="#clients" class="btn block ghost">Manage subscriber records</a>
                         <form action="admin_dashboard.php" method="POST">
-                            <button type="submit" name="send_bulk_due_notices" class="btn block ghost">Send bulk due notice</button>
+                            <button type="submit" name="send_bulk_due_notices">
+                                <em>2</em>
+                                <span><b>Send bulk due notice</b><small><?= (int)$totalSubscribersCount ?> with balances</small></span>
+                            </button>
                         </form>
+                        <button type="button" data-nav-view="billing">
+                            <em>3</em>
+                            <span><b>Payment received?</b><small><?= (int)$pendingTxns ?> pending verification</small></span>
+                        </button>
+                        <button type="button" data-nav-view="overdue">
+                            <em>4</em>
+                            <span><b>Overdue accounts and days</b><small><?= (int)$overdueCount ?> overdue</small></span>
+                        </button>
+                        <button type="button" data-nav-view="overdue">
+                            <em>5</em>
+                            <span><b>Grace, notice, disconnect</b><small><?= (int)$disconnectedCount ?> disconnected</small></span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Two-Column Overview: Collections Chart + Quick Actions & Recent Payments -->
+                <div class="grid2">
+                    <!-- Left Card: Collections Bar Chart -->
+                    <div class="gl card">
+                        <h3>Collections</h3>
+                        <div class="bars">
+                            <div>
+                                <i style="height: <?= $h61to90 ?>px"></i>
+                                <b>₱<?= number_format($col61to90, 0) ?></b>
+                                <small>61–90 days ago</small>
+                            </div>
+                            <div>
+                                <i style="height: <?= $h31to60 ?>px"></i>
+                                <b>₱<?= number_format($col31to60, 0) ?></b>
+                                <small>31–60 days ago</small>
+                            </div>
+                            <div>
+                                <i style="height: <?= $hLast30 ?>px"></i>
+                                <b>₱<?= number_format($colLast30, 0) ?></b>
+                                <small>Last 30 days</small>
+                            </div>
+                        </div>
                     </div>
 
-                    <h3>Recent payments</h3>
-                    <ul class="kv">
-                        <?php $recentTxns = array_slice($transactions, 0, 4); ?>
-                        <?php if (!empty($recentTxns)): ?>
-                            <?php foreach ($recentTxns as $rTxn): ?>
-                                <li>
-                                    <span>
-                                        <strong><?= htmlspecialchars($rTxn['fullname']) ?></strong>
-                                        <small><?= date('F Y', strtotime($rTxn['created_at'])) ?> &middot; <?= htmlspecialchars($rTxn['payment_method']) ?></small>
-                                    </span>
-                                    <b>₱<?= number_format($rTxn['amount'], 0) ?></b>
-                                </li>
-                            <?php endforeach; ?>
-                        <?php else: ?>
-                            <li><span class="mut">No recent transactions yet.</span></li>
-                        <?php endif; ?>
-                    </ul>
+                    <!-- Right Card: Quick Actions & Recent Payments -->
+                    <div class="gl card">
+                        <h3>Quick actions</h3>
+                        <div class="qa">
+                            <button type="button" data-nav-view="billing" class="btn block">Verify pending payments (<?= (int)$pendingTxns ?>)</button>
+                            <button type="button" data-nav-view="subscribers" class="btn block ghost">Manage subscriber records</button>
+                            <form action="admin_dashboard.php" method="POST">
+                                <button type="submit" name="send_bulk_due_notices" class="btn block ghost">Send bulk due notice</button>
+                            </form>
+                        </div>
+
+                        <h3>Recent payments</h3>
+                        <ul class="kv">
+                            <?php $recentTxns = array_slice($transactions, 0, 4); ?>
+                            <?php if (!empty($recentTxns)): ?>
+                                <?php foreach ($recentTxns as $rTxn): ?>
+                                    <li>
+                                        <span>
+                                            <strong><?= htmlspecialchars($rTxn['fullname']) ?></strong>
+                                            <small><?= date('F Y', strtotime($rTxn['created_at'])) ?> &middot; <?= htmlspecialchars($rTxn['payment_method']) ?></small>
+                                        </span>
+                                        <b>₱<?= number_format($rTxn['amount'], 0) ?></b>
+                                    </li>
+                                <?php endforeach; ?>
+                            <?php else: ?>
+                                <li><span class="mut">No recent transactions yet.</span></li>
+                            <?php endif; ?>
+                        </ul>
+                    </div>
                 </div>
             </div>
 
-            <!-- Subscribed Client Tracking -->
-            <section id="clients" class="gl card section-card">
+            <!-- VIEW 2 & 4: SUBSCRIBERS / OVERDUE TRACKING -->
+            <section id="clients" class="gl card section-card" data-pane="subscribers" hidden>
                 <div class="row wrap">
-                    <h3>Subscribed Clients Tracking</h3>
+                    <div>
+                        <h3 id="clientsHeading">Subscribed Clients Tracking</h3>
+                        <small id="clientsSubheading">Manage subscriber plans, grace periods, and account status.</small>
+                    </div>
                     <div class="row gap-8">
                         <input type="text" class="inp" placeholder="Search clients" data-table-search="#clientsTable">
                         <form action="admin_dashboard.php" method="POST">
@@ -424,8 +437,11 @@ $hLast30 = max(18, (int)round(($colLast30 / $maxCol) * 115));
                             </tr>
                         </thead>
                         <tbody>
-                            <?php foreach ($subscribedClients as $client): ?>
-                                <tr>
+                            <?php foreach ($subscriberRecords as $client): ?>
+                                <?php
+                                    $isOverdueRow = ($client['sub_status'] === 'Disconnected' || strtotime($client['due_date']) < strtotime('today'));
+                                ?>
+                                <tr data-overdue="<?= $isOverdueRow ? '1' : '0' ?>">
                                     <td data-l="Client">
                                         <strong><?= htmlspecialchars($client['fullname']) ?></strong>
                                         <small><?= htmlspecialchars($client['email']) ?></small>
@@ -462,10 +478,7 @@ $hLast30 = max(18, (int)round(($colLast30 / $maxCol) * 115));
                                                 <button type="submit" name="send_disconnection_notice" class="btn sm ghost">Notice Disc.</button>
                                             </form>
                                             <?php if ($client['sub_status'] !== 'Disconnected'): ?>
-                                                <form action="admin_dashboard.php" method="POST">
-                                                    <input type="hidden" name="subscriptions_id" value="<?= (int)$client['subscriptions_id'] ?>">
-                                                    <button type="submit" name="disconnect_client" class="btn sm danger" onclick="return confirm('Are you sure you want to disconnect this account?');">Disconnect</button>
-                                                </form>
+                                                <button type="button" class="btn sm danger" data-confirm-disconnect="<?= (int)$client['subscriptions_id'] ?>" data-client-name="<?= htmlspecialchars($client['fullname']) ?>">Disconnect</button>
                                             <?php else: ?>
                                                 <form action="admin_dashboard.php" method="POST">
                                                     <input type="hidden" name="subscriptions_id" value="<?= (int)$client['subscriptions_id'] ?>">
@@ -481,10 +494,13 @@ $hLast30 = max(18, (int)round(($colLast30 / $maxCol) * 115));
                 </div>
             </section>
 
-            <!-- Payment Verification & Receipt Issuance -->
-            <section id="payments" class="gl card section-card">
+            <!-- VIEW 3: BILLING & PAYMENT VERIFICATION -->
+            <section id="payments" class="gl card section-card" data-pane="billing" hidden>
                 <div class="row wrap">
-                    <h3>Payments &amp; Receipt Issuance</h3>
+                    <div>
+                        <h3>Payments &amp; Receipt Issuance</h3>
+                        <small>Verify uploaded payment proofs and issue official receipts.</small>
+                    </div>
                     <input type="text" class="inp" placeholder="Search payments" data-table-search="#paymentsTable">
                 </div>
 
@@ -549,18 +565,153 @@ $hLast30 = max(18, (int)round(($colLast30 / $maxCol) * 115));
                     </table>
                 </div>
             </section>
+
+            <!-- VIEW 5: REPORTS -->
+            <div data-pane="reports" hidden>
+                <div class="grid2">
+                    <div class="gl card">
+                        <h3>Collections Breakdown</h3>
+                        <div class="bars">
+                            <div>
+                                <i style="height: <?= $h61to90 ?>px"></i>
+                                <b>₱<?= number_format($col61to90, 0) ?></b>
+                                <small>61–90 days ago</small>
+                            </div>
+                            <div>
+                                <i style="height: <?= $h31to60 ?>px"></i>
+                                <b>₱<?= number_format($col31to60, 0) ?></b>
+                                <small>31–60 days ago</small>
+                            </div>
+                            <div>
+                                <i style="height: <?= $hLast30 ?>px"></i>
+                                <b>₱<?= number_format($colLast30, 0) ?></b>
+                                <small>Last 30 days</small>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="gl card">
+                        <h3>Account &amp; Billing Summary</h3>
+                        <ul class="kv">
+                            <li><span>Total Active Subscribers</span><b><?= (int)$activeCount ?></b></li>
+                            <li><span>Overdue Accounts</span><b><?= (int)$overdueCount ?></b></li>
+                            <li><span>Disconnected Accounts</span><b><?= (int)$disconnectedCount ?></b></li>
+                            <li><span>Pending Payment Verifications</span><b><?= (int)$pendingTxns ?></b></li>
+                            <li><span>Collected (Last 30 Days)</span><b>₱<?= number_format($colLast30, 2) ?></b></li>
+                            <li><span>Total Monthly Recurring Billing</span><b>₱<?= number_format($outstandingTotal, 2) ?></b></li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
         </section>
     </main>
 
     <!-- Bottom navigation (mobile) -->
     <nav class="bnav gl">
-        <a href="#dashboard-top" class="bn on"><svg class="ic" viewBox="0 0 24 24"><path d="M3 11l9-8 9 8v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg><span>Dashboard</span></a>
-        <a href="#clients" class="bn"><svg class="ic" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M23 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></svg><span>Subscribers</span></a>
-        <a href="#payments" class="bn"><svg class="ic" viewBox="0 0 24 24"><path d="M2 6h20v12H2zM2 10h20"/></svg><span>Billing</span></a>
-        <a href="#collections-overview" class="bn"><svg class="ic" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8M10 9H8"/></svg><span>Reports</span></a>
+        <button type="button" class="bn on" data-nav-view="dashboard"><svg class="ic" viewBox="0 0 24 24"><path d="M3 11l9-8 9 8v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg><span>Dashboard</span></button>
+        <button type="button" class="bn" data-nav-view="subscribers"><svg class="ic" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M23 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></svg><span>Subscribers</span></button>
+        <button type="button" class="bn" data-nav-view="billing"><svg class="ic" viewBox="0 0 24 24"><path d="M2 6h20v12H2zM2 10h20"/></svg><span>Billing</span></button>
+        <button type="button" class="bn" data-nav-view="overdue"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg><span>Overdue</span></button>
+        <button type="button" class="bn" data-nav-view="reports"><svg class="ic" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8M10 9H8"/></svg><span>Reports</span></button>
     </nav>
 </div>
 
+<!-- Glassmorphic Disconnect Confirmation Modal -->
+<div class="ov" id="disconnectModal" hidden>
+    <div class="gl md">
+        <h3>Confirm Disconnection</h3>
+        <p class="mut mt-14">Are you sure you want to disconnect <strong id="disconnectClientLabel">this account</strong>? Their internet access status will be set to Disconnected.</p>
+        <form action="admin_dashboard.php" method="POST" class="row end gap-8">
+            <input type="hidden" name="subscriptions_id" id="disconnectSubId" value="">
+            <button type="button" class="btn ghost" id="cancelDisconnectBtn">Cancel</button>
+            <button type="submit" name="disconnect_client" class="btn danger">Disconnect Account</button>
+        </form>
+    </div>
+</div>
+
 <script src="script.js?v=1.0"></script>
+<script>
+(function () {
+    const titles = {
+        dashboard: 'Dashboard',
+        subscribers: 'Subscribers',
+        billing: 'Billing',
+        overdue: 'Overdue & Disconnections',
+        reports: 'Reports'
+    };
+
+    const panes = document.querySelectorAll('[data-pane]');
+    const navTriggers = document.querySelectorAll('[data-nav-view]');
+    const pageTitle = document.getElementById('pageTitle');
+    const clientsHeading = document.getElementById('clientsHeading');
+    const clientsSubheading = document.getElementById('clientsSubheading');
+    const clientRows = document.querySelectorAll('#clientsTable tbody tr');
+
+    function setView(view) {
+        if (!titles[view]) view = 'dashboard';
+        pageTitle.textContent = titles[view];
+
+        panes.forEach(function (pane) {
+            const p = pane.getAttribute('data-pane');
+            const showSubscribersPane = (view === 'subscribers' || view === 'overdue') && p === 'subscribers';
+            pane.hidden = !(p === view || showSubscribersPane);
+        });
+
+        if (view === 'overdue') {
+            clientsHeading.textContent = 'Overdue & Disconnected Accounts';
+            clientsSubheading.textContent = 'Showing accounts past due date or currently disconnected.';
+            clientRows.forEach(function (row) {
+                row.style.display = row.getAttribute('data-overdue') === '1' ? '' : 'none';
+            });
+        } else if (view === 'subscribers') {
+            clientsHeading.textContent = 'Subscribed Clients Tracking';
+            clientsSubheading.textContent = 'Manage subscriber plans, grace periods, and account status.';
+            clientRows.forEach(function (row) {
+                row.style.display = '';
+            });
+        }
+
+        navTriggers.forEach(function (btn) {
+            if (btn.classList.contains('nv') || btn.classList.contains('bn')) {
+                btn.classList.toggle('on', btn.getAttribute('data-nav-view') === view);
+            }
+        });
+
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    navTriggers.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            setView(btn.getAttribute('data-nav-view'));
+        });
+    });
+
+    // Disconnect modal handlers
+    const modal = document.getElementById('disconnectModal');
+    const subInput = document.getElementById('disconnectSubId');
+    const nameLabel = document.getElementById('disconnectClientLabel');
+    const cancelBtn = document.getElementById('cancelDisconnectBtn');
+
+    document.querySelectorAll('[data-confirm-disconnect]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            subInput.value = btn.getAttribute('data-confirm-disconnect');
+            nameLabel.textContent = btn.getAttribute('data-client-name') || 'this account';
+            modal.hidden = false;
+        });
+    });
+
+    if (cancelBtn) {
+        cancelBtn.addEventListener('click', function () {
+            modal.hidden = true;
+        });
+    }
+    if (modal) {
+        modal.addEventListener('click', function (e) {
+            if (e.target === modal) modal.hidden = true;
+        });
+    }
+
+    setView('dashboard');
+})();
+</script>
 </body>
 </html>
