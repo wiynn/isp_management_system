@@ -66,6 +66,12 @@ if ($hasPlan && !empty($client['due_date'])) {
     $daysLeft = (int)(new DateTime('today'))->diff(new DateTime($client['due_date']))->format('%r%a');
 }
 
+// Check latest payment status to show "Done Paying" when admin accepts payment
+$latestTxn = !empty($transactions) ? $transactions[0] : null;
+$isDonePaying = ($hasPlan && $latestTxn && $latestTxn['status'] === 'Completed' && $daysLeft !== null && $daysLeft > 15);
+$hasPendingPayment = ($latestTxn && $latestTxn['status'] === 'Pending');
+$hasRejectedPayment = ($latestTxn && $latestTxn['status'] === 'Failed');
+
 // Service state shown on the status tracker: Active -> Overdue -> Disconnected
 $serviceState = $client['account_status'];
 if (!in_array($serviceState, ['Active', 'Overdue', 'Disconnected'], true)) {
@@ -124,15 +130,15 @@ $initial = function_exists('mb_substr')
         </a>
 
         <nav>
-            <a href="dashboard.php" class="nv on">
+            <button type="button" class="nv on" data-client-view="overview">
                 <svg class="ic" viewBox="0 0 24 24"><path d="M3 11l9-8 9 8v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg>Overview
-            </a>
+            </button>
             <a href="pay_bill.php" class="nv">
                 <svg class="ic" viewBox="0 0 24 24"><path d="M2 6h20v12H2zM2 10h20"/></svg>Pay Bill
             </a>
-            <a href="#history" class="nv">
+            <button type="button" class="nv" data-client-view="receipts">
                 <svg class="ic" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8M8 17h8"/></svg>Receipts
-            </a>
+            </button>
             <a href="select_plan.php" class="nv">
                 <svg class="ic" viewBox="0 0 24 24"><path d="M20 12l-8 8-9-9V3h8zM7.5 7.5h.01"/></svg>Plans
             </a>
@@ -148,7 +154,7 @@ $initial = function_exists('mb_substr')
     <main>
         <header class="top">
             <div>
-                <h1>Overview</h1>
+                <h1 id="clientPageTitle">Overview</h1>
                 <p><?= date('M d, Y') ?></p>
             </div>
             <div class="row gap-8">
@@ -186,96 +192,134 @@ $initial = function_exists('mb_substr')
                 <div class="alert ok">Payment recorded successfully! Reference updated in your transaction history.</div>
             <?php endif; ?>
 
-            <div class="grid2">
+            <!-- OVERVIEW PANE (Default View) -->
+            <div data-client-pane="overview">
+                <div class="grid2">
 
-                <!-- Current Plan & Billing -->
-                <div class="gl card hero2">
-                    <?php if ($hasPlan): ?>
-                        <div class="row start">
-                            <span class="orb <?= htmlspecialchars($serviceState) ?>"></span>
-                            <b><?= htmlspecialchars($serviceState) ?></b>
-                            <span class="mut push-right">
-                                <?= htmlspecialchars($client['promo_name']) ?> · <?= htmlspecialchars($client['speed_mbps']) ?> Mbps
-                            </span>
-                        </div>
-
-                        <div class="trk">
-                            <?php for ($i = 0; $i < 3; $i++): ?>
-                                <i class="<?= $i <= $stateIndex ? 'on ' . htmlspecialchars($serviceState) : '' ?>"></i>
-                            <?php endfor; ?>
-                        </div>
-                        <div class="row">
-                            <small>Active</small>
-                            <small>Overdue</small>
-                            <small>Disconnected</small>
-                        </div>
-
-                        <div class="row bottom mt-18">
-                            <div>
-                                <span class="lbl">Monthly bill</span>
-                                <div class="big">₱<?= number_format($client['monthly_bill'], 2) ?></div>
-                            </div>
-                            <div class="text-right">
-                                <b>
-                                    <?php if ($daysLeft === null): ?>
-                                        &mdash;
-                                    <?php elseif ($daysLeft < 0): ?>
-                                        <?= abs($daysLeft) ?> day(s) overdue
-                                    <?php elseif ($daysLeft === 0): ?>
-                                        Due today
-                                    <?php else: ?>
-                                        Due in <?= $daysLeft ?> day(s)
-                                    <?php endif; ?>
-                                </b>
-                                <small><?= date('M d, Y', strtotime($client['due_date'])) ?></small>
-                            </div>
-                        </div>
-
-                        <div class="tiles">
-                            <a href="pay_bill.php" class="btn">Pay Bill</a>
-                            <a href="select_plan.php" class="btn ghost">Change Plan</a>
-                            <a href="#history" class="btn ghost">Receipts</a>
-                        </div>
-                    <?php else: ?>
-                        <div class="row start">
-                            <span class="orb <?= htmlspecialchars($serviceState) ?>"></span>
-                            <b><?= htmlspecialchars($serviceState) ?></b>
-                        </div>
-                        <h3 class="mt-14">No active subscription</h3>
-                        <p class="mut">No active subscription found for this account. Choose a plan to get connected.</p>
-                        <a href="select_plan.php" class="btn">Choose a Plan</a>
-                    <?php endif; ?>
-                </div>
-
-                <!-- Account Overview -->
-                <div class="gl card">
-                    <h3>Account Overview</h3>
-                    <ul class="kv">
-                        <li><span>Account ID</span><b>#<?= htmlspecialchars($client['user_id']) ?></b></li>
-                        <li><span>Email</span><b><?= htmlspecialchars($client['email']) ?></b></li>
-                        <li>
-                            <span>Account Status</span>
-                            <b><span class="chip <?= htmlspecialchars($serviceState) ?>"><?= htmlspecialchars($serviceState) ?></span></b>
-                        </li>
+                    <!-- Current Plan & Billing -->
+                    <div class="gl card hero2">
                         <?php if ($hasPlan): ?>
-                            <li><span>Plan</span><b><?= htmlspecialchars($client['promo_name']) ?></b></li>
-                            <li><span>Speed</span><b><?= htmlspecialchars($client['speed_mbps']) ?> Mbps</b></li>
-                            <li><span>Due Date</span><b><?= date('M d, Y', strtotime($client['due_date'])) ?></b></li>
-                            <li>
-                                <span>Grace Until Date</span>
-                                <b>
-                                    <span class="text-danger"><?= date('M d, Y', strtotime($client['grace_until_date'])) ?></span>
-                                    <small>(+<?= htmlspecialchars($client['grace_days']) ?> Days)</small>
-                                </b>
-                            </li>
+                            <div class="row start">
+                                <span class="orb <?= htmlspecialchars($serviceState) ?>"></span>
+                                <b><?= htmlspecialchars($serviceState) ?></b>
+                                <?php if ($isDonePaying): ?>
+                                    <span class="chip Completed">Done Paying</span>
+                                <?php elseif ($hasPendingPayment): ?>
+                                    <span class="chip Pending">Payment Verifying</span>
+                                <?php endif; ?>
+                                <span class="mut push-right">
+                                    <?= htmlspecialchars($client['promo_name']) ?> · <?= htmlspecialchars($client['speed_mbps']) ?> Mbps
+                                </span>
+                            </div>
+
+                            <div class="trk">
+                                <?php for ($i = 0; $i < 3; $i++): ?>
+                                    <i class="<?= $i <= $stateIndex ? 'on ' . htmlspecialchars($serviceState) : '' ?>"></i>
+                                <?php endfor; ?>
+                            </div>
+                            <div class="row">
+                                <small>Active</small>
+                                <small>Overdue</small>
+                                <small>Disconnected</small>
+                            </div>
+
+                            <div class="row bottom mt-18">
+                                <div>
+                                    <span class="lbl"><?= $isDonePaying ? 'Paid for current cycle' : 'Monthly bill' ?></span>
+                                    <div class="big"><?= $isDonePaying ? '₱0.00' : '₱' . number_format($client['monthly_bill'], 2) ?></div>
+                                </div>
+                                <div class="text-right">
+                                    <b>
+                                        <?php if ($isDonePaying): ?>
+                                            Done Paying
+                                        <?php elseif ($daysLeft === null): ?>
+                                            &mdash;
+                                        <?php elseif ($daysLeft < 0): ?>
+                                            <?= abs($daysLeft) ?> day(s) overdue
+                                        <?php elseif ($daysLeft === 0): ?>
+                                            Due today
+                                        <?php else: ?>
+                                            Due in <?= $daysLeft ?> day(s)
+                                        <?php endif; ?>
+                                    </b>
+                                    <small><?= $isDonePaying ? 'Next due: ' : '' ?><?= date('M d, Y', strtotime($client['due_date'])) ?></small>
+                                </div>
+                            </div>
+
+                            <?php if ($isDonePaying): ?>
+                                <div class="alert ok">
+                                    Payment verified &amp; accepted! You are all settled until <strong><?= date('M d, Y', strtotime($client['due_date'])) ?></strong>.
+                                </div>
+                            <?php elseif ($hasPendingPayment): ?>
+                                <div class="alert">
+                                    Your payment (Ref: <strong><?= htmlspecialchars($latestTxn['reference_number']) ?></strong>) is currently under admin review. Please wait for verification before submitting another payment.
+                                </div>
+                            <?php elseif ($hasRejectedPayment): ?>
+                                <div class="alert bad">
+                                    Your recent payment (Ref: <strong><?= htmlspecialchars($latestTxn['reference_number']) ?></strong>) was rejected. Please verify your GCash/Maya reference number and upload a clear proof screenshot.
+                                </div>
+                            <?php endif; ?>
+
+                            <div class="tiles">
+                                <?php if ($isDonePaying): ?>
+                                    <a href="generate_receipt.php?id=<?= (int)$latestTxn['transaction_id'] ?>" target="_blank" rel="noopener" class="btn">Latest Receipt</a>
+                                <?php elseif ($hasPendingPayment): ?>
+                                    <button type="button" class="btn ghost" data-client-view="receipts">Verifying Payment...</button>
+                                <?php else: ?>
+                                    <a href="pay_bill.php" class="btn"><?= $hasRejectedPayment ? 'Resubmit Payment' : 'Pay Bill' ?></a>
+                                <?php endif; ?>
+                                <a href="select_plan.php" class="btn ghost">Change Plan</a>
+                                <button type="button" class="btn ghost" data-client-view="receipts">Receipts</button>
+                            </div>
+                        <?php else: ?>
+                            <div class="row start">
+                                <span class="orb <?= htmlspecialchars($serviceState) ?>"></span>
+                                <b><?= htmlspecialchars($serviceState) ?></b>
+                            </div>
+                            <h3 class="mt-14">No active subscription</h3>
+                            <p class="mut">No active subscription found for this account. Choose a plan to get connected.</p>
+                            <a href="select_plan.php" class="btn">Choose a Plan</a>
                         <?php endif; ?>
-                    </ul>
+                    </div>
+
+                    <!-- Account Overview -->
+                    <div class="gl card">
+                        <h3>Account Overview</h3>
+                        <ul class="kv">
+                            <li><span>Account ID</span><b>#<?= htmlspecialchars($client['user_id']) ?></b></li>
+                            <li><span>Email</span><b><?= htmlspecialchars($client['email']) ?></b></li>
+                            <li>
+                                <span>Account Status</span>
+                                <b><span class="chip <?= htmlspecialchars($serviceState) ?>"><?= htmlspecialchars($serviceState) ?></span></b>
+                            </li>
+                            <?php if ($hasPlan): ?>
+                                <li><span>Plan</span><b><?= htmlspecialchars($client['promo_name']) ?></b></li>
+                                <li><span>Speed</span><b><?= htmlspecialchars($client['speed_mbps']) ?> Mbps</b></li>
+                                <li><span>Billing Status</span><b><?= $isDonePaying ? '<span class="chip Completed">Done Paying</span>' : '<span class="chip Unpaid">Due ₱' . number_format($client['monthly_bill'], 2) . '</span>' ?></b></li>
+                                <li><span><?= $isDonePaying ? 'Next Due Date' : 'Due Date' ?></span><b><?= date('M d, Y', strtotime($client['due_date'])) ?></b></li>
+                                <li>
+                                    <span>Grace Until Date</span>
+                                    <b>
+                                        <span class="text-danger"><?= date('M d, Y', strtotime($client['grace_until_date'])) ?></span>
+                                        <small>(+<?= htmlspecialchars($client['grace_days']) ?> Days)</small>
+                                    </b>
+                                </li>
+                            <?php endif; ?>
+                        </ul>
+                    </div>
                 </div>
             </div>
 
-            <!-- Transaction & Receipt History -->
-            <section id="history" class="gl card section-card">
-                <h3>Transaction &amp; Receipt History</h3>
+            <!-- RECEIPTS PANE (Hidden until Receipts is clicked) -->
+            <section id="history" class="gl card section-card" data-client-pane="receipts" hidden>
+                <div class="row wrap">
+                    <div>
+                        <h3>Transaction &amp; Receipt History</h3>
+                        <small>View your payment submissions and download official receipts.</small>
+                    </div>
+                    <button type="button" class="btn sm ghost" data-client-view="overview">&larr; Back to Overview</button>
+                </div>
+
                 <?php if (!empty($transactions)): ?>
                     <div class="table-wrapper">
                         <table class="data-table stack">
@@ -325,15 +369,15 @@ $initial = function_exists('mb_substr')
 
     <!-- Bottom navigation (mobile) -->
     <nav class="bnav gl">
-        <a href="dashboard.php" class="bn on">
+        <button type="button" class="bn on" data-client-view="overview">
             <svg class="ic" viewBox="0 0 24 24"><path d="M3 11l9-8 9 8v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg><span>Home</span>
-        </a>
+        </button>
         <a href="pay_bill.php" class="bn">
             <svg class="ic" viewBox="0 0 24 24"><path d="M2 6h20v12H2zM2 10h20"/></svg><span>Pay</span>
         </a>
-        <a href="#history" class="bn">
+        <button type="button" class="bn" data-client-view="receipts">
             <svg class="ic" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8M8 17h8"/></svg><span>Receipts</span>
-        </a>
+        </button>
         <a href="select_plan.php" class="bn">
             <svg class="ic" viewBox="0 0 24 24"><path d="M20 12l-8 8-9-9V3h8zM7.5 7.5h.01"/></svg><span>Plans</span>
         </a>
@@ -342,5 +386,46 @@ $initial = function_exists('mb_substr')
 </div>
 
 <script src="script.js?v=1.0"></script>
+<script>
+(function () {
+    const titles = {
+        overview: 'Overview',
+        receipts: 'Receipts & History'
+    };
+
+    const panes = document.querySelectorAll('[data-client-pane]');
+    const triggers = document.querySelectorAll('[data-client-view]');
+    const titleEl = document.getElementById('clientPageTitle');
+
+    function setClientView(view) {
+        if (!titles[view]) view = 'overview';
+        titleEl.textContent = titles[view];
+
+        panes.forEach(function (pane) {
+            pane.hidden = pane.getAttribute('data-client-pane') !== view;
+        });
+
+        triggers.forEach(function (btn) {
+            if (btn.classList.contains('nv') || btn.classList.contains('bn')) {
+                btn.classList.toggle('on', btn.getAttribute('data-client-view') === view);
+            }
+        });
+
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    triggers.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            setClientView(btn.getAttribute('data-client-view'));
+        });
+    });
+
+    if (window.location.hash === '#history') {
+        setClientView('receipts');
+    } else {
+        setClientView('overview');
+    }
+})();
+</script>
 </body>
 </html>
