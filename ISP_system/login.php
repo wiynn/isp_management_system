@@ -94,7 +94,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             <div class="text-right mb-10">
                 <a href="forgot_password.php" class="link-primary text-sm">Forgot Password?</a>
             </div>
-            <button type="submit" class="btn">Login to Client Portal</button>
+            <button type="submit" class="btn">Login </button>
         </form>
 
         <p class="hint">Don't have an account yet? <a href="register.php">Register New Account</a></p>
