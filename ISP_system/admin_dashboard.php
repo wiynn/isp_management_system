@@ -172,6 +172,40 @@ $displayName = $_SESSION['fullname'] ?? 'Administrator';
 $initial = function_exists('mb_substr')
     ? mb_strtoupper(mb_substr($displayName, 0, 1))
     : strtoupper(substr($displayName, 0, 1));
+
+// Derived visual values from existing fetched arrays (zero extra SQL queries)
+$totalSubscribersCount = count($subscribedClients);
+$overdueCount = 0;
+$outstandingTotal = 0.0;
+foreach ($subscribedClients as $sc) {
+    if ($sc['sub_status'] !== 'Disconnected' && strtotime($sc['due_date']) < strtotime('today')) {
+        $overdueCount++;
+    }
+    if ($sc['sub_status'] !== 'Disconnected') {
+        $outstandingTotal += (float)$sc['monthly_bill'];
+    }
+}
+
+$colLast30 = 0.0;
+$col31to60 = 0.0;
+$col61to90 = 0.0;
+$nowTs = time();
+foreach ($transactions as $tx) {
+    if ($tx['status'] === 'Completed') {
+        $ageDays = ($nowTs - strtotime($tx['created_at'])) / 86400;
+        if ($ageDays <= 30) {
+            $colLast30 += (float)$tx['amount'];
+        } elseif ($ageDays <= 60) {
+            $col31to60 += (float)$tx['amount'];
+        } elseif ($ageDays <= 90) {
+            $col61to90 += (float)$tx['amount'];
+        }
+    }
+}
+$maxCol = max($colLast30, $col31to60, $col61to90, 1);
+$h61to90 = max(18, (int)round(($col61to90 / $maxCol) * 115));
+$h31to60 = max(18, (int)round(($col31to60 / $maxCol) * 115));
+$hLast30 = max(18, (int)round(($colLast30 / $maxCol) * 115));
 ?>
 
 <!DOCTYPE html>
@@ -209,25 +243,28 @@ $initial = function_exists('mb_substr')
     <!-- Sidebar (desktop) -->
     <aside class="side gl">
         <a href="admin_dashboard.php" class="brand">
-<svg class="lgo"><use href="#lg-m"/></svg>
-<div class="wm"><p><b>XREADY</b><span>SAGE</span></p><small>MINI ISP</small></div>
-</a>
+            <svg class="lgo"><use href="#lg-m"/></svg>
+            <div class="wm"><p><b>XREADY</b><span>SAGE</span></p><small>MINI ISP</small></div>
+        </a>
         <nav>
-<a href="admin_dashboard.php" class="nv on"><svg class="ic" viewBox="0 0 24 24"><path d="M3 11l9-8 9 8v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg>Dashboard</a>
-<a href="#clients" class="nv"><svg class="ic" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M23 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></svg>Clients</a>
-<a href="#payments" class="nv"><svg class="ic" viewBox="0 0 24 24"><path d="M2 6h20v12H2zM2 10h20"/></svg>Payments</a>
+            <a href="#dashboard-top" class="nv on"><svg class="ic" viewBox="0 0 24 24"><path d="M3 11l9-8 9 8v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg>Dashboard</a>
+            <a href="#clients" class="nv"><svg class="ic" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M23 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></svg>Subscribers</a>
+            <a href="#payments" class="nv"><svg class="ic" viewBox="0 0 24 24"><path d="M2 6h20v12H2zM2 10h20"/></svg>Billing</a>
+            <a href="#clients" class="nv"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>Overdue</a>
+            <a href="#collections-overview" class="nv"><svg class="ic" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8M10 9H8"/></svg>Reports</a>
         </nav>
         <div class="sp"></div>
         <a href="logout.php" class="nv"><svg class="ic" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>Sign out</a>
     </aside>
 
-    <main>
+    <main id="dashboard-top">
         <header class="top">
             <div>
-                <h1>Admin Control Panel</h1>
-                <p><?= date('M d, Y') ?></p>
+                <h1>Dashboard</h1>
+                <p><?= date('M j, Y') ?></p>
             </div>
             <div class="row gap-8">
+                <a href="admin_dashboard.php" class="btn sm ghost">Refresh</a>
                 <div class="usr">
                     <i><?= htmlspecialchars($initial) ?></i>
                     <div>
@@ -247,11 +284,117 @@ $initial = function_exists('mb_substr')
                 <div class="alert bad"><?= htmlspecialchars($error) ?></div>
             <?php endif; ?>
 
-            <!-- Analytics -->
+            <!-- 6-Card KPI Strip (matches screenshot layout) -->
             <div class="stats">
-                <div class="gl card stat g"><span class="lbl">Active Subscriptions</span><b><?= (int)$activeCount ?></b></div>
-                <div class="gl card stat r"><span class="lbl">Disconnected Clients</span><b><?= (int)$disconnectedCount ?></b></div>
-                <div class="gl card stat o"><span class="lbl">Pending Verification</span><b><?= (int)$pendingTxns ?></b></div>
+                <div class="gl card stat">
+                    <span class="lbl">Subscribers</span>
+                    <b><?= (int)$totalSubscribersCount ?></b>
+                </div>
+                <div class="gl card stat g">
+                    <span class="lbl">Active</span>
+                    <b><?= (int)$activeCount ?></b>
+                </div>
+                <div class="gl card stat o">
+                    <span class="lbl">Overdue</span>
+                    <b><?= (int)$overdueCount ?></b>
+                </div>
+                <div class="gl card stat r">
+                    <span class="lbl">Disconnected</span>
+                    <b><?= (int)$disconnectedCount ?></b>
+                </div>
+                <div class="gl card stat">
+                    <span class="lbl">Collected, last 30 days</span>
+                    <b>₱<?= number_format($colLast30, 0) ?></b>
+                </div>
+                <div class="gl card stat">
+                    <span class="lbl">Outstanding</span>
+                    <b>₱<?= number_format($outstandingTotal, 0) ?></b>
+                </div>
+            </div>
+
+            <!-- 5-Step Collection Workflow Card -->
+            <div class="gl card">
+                <h3>Collection workflow</h3>
+                <small>The monthly routine, from records to disconnection.</small>
+                <div class="flow">
+                    <a href="#clients">
+                        <em>1</em>
+                        <span><b>Subscriber records</b><small><?= (int)$totalSubscribersCount ?> accounts</small></span>
+                    </a>
+                    <form action="admin_dashboard.php" method="POST">
+                        <button type="submit" name="send_bulk_due_notices">
+                            <em>2</em>
+                            <span><b>Send bulk due notice</b><small><?= (int)$totalSubscribersCount ?> with balances</small></span>
+                        </button>
+                    </form>
+                    <a href="#payments">
+                        <em>3</em>
+                        <span><b>Payment received?</b><small><?= (int)$pendingTxns ?> pending verification</small></span>
+                    </a>
+                    <a href="#clients">
+                        <em>4</em>
+                        <span><b>Overdue accounts and days</b><small><?= (int)$overdueCount ?> overdue</small></span>
+                    </a>
+                    <a href="#clients">
+                        <em>5</em>
+                        <span><b>Grace, notice, disconnect</b><small><?= (int)$disconnectedCount ?> disconnected</small></span>
+                    </a>
+                </div>
+            </div>
+
+            <!-- Two-Column Overview: Collections Chart + Quick Actions & Recent Payments -->
+            <div id="collections-overview" class="grid2">
+                <!-- Left Card: Collections Bar Chart -->
+                <div class="gl card">
+                    <h3>Collections</h3>
+                    <div class="bars">
+                        <div>
+                            <i style="height: <?= $h61to90 ?>px"></i>
+                            <b>₱<?= number_format($col61to90, 0) ?></b>
+                            <small>61–90 days ago</small>
+                        </div>
+                        <div>
+                            <i style="height: <?= $h31to60 ?>px"></i>
+                            <b>₱<?= number_format($col31to60, 0) ?></b>
+                            <small>31–60 days ago</small>
+                        </div>
+                        <div>
+                            <i style="height: <?= $hLast30 ?>px"></i>
+                            <b>₱<?= number_format($colLast30, 0) ?></b>
+                            <small>Last 30 days</small>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Right Card: Quick Actions & Recent Payments -->
+                <div class="gl card">
+                    <h3>Quick actions</h3>
+                    <div class="qa">
+                        <a href="#payments" class="btn block">Verify pending payments (<?= (int)$pendingTxns ?>)</a>
+                        <a href="#clients" class="btn block ghost">Manage subscriber records</a>
+                        <form action="admin_dashboard.php" method="POST">
+                            <button type="submit" name="send_bulk_due_notices" class="btn block ghost">Send bulk due notice</button>
+                        </form>
+                    </div>
+
+                    <h3>Recent payments</h3>
+                    <ul class="kv">
+                        <?php $recentTxns = array_slice($transactions, 0, 4); ?>
+                        <?php if (!empty($recentTxns)): ?>
+                            <?php foreach ($recentTxns as $rTxn): ?>
+                                <li>
+                                    <span>
+                                        <strong><?= htmlspecialchars($rTxn['fullname']) ?></strong>
+                                        <small><?= date('F Y', strtotime($rTxn['created_at'])) ?> &middot; <?= htmlspecialchars($rTxn['payment_method']) ?></small>
+                                    </span>
+                                    <b>₱<?= number_format($rTxn['amount'], 0) ?></b>
+                                </li>
+                            <?php endforeach; ?>
+                        <?php else: ?>
+                            <li><span class="mut">No recent transactions yet.</span></li>
+                        <?php endif; ?>
+                    </ul>
+                </div>
             </div>
 
             <!-- Subscribed Client Tracking -->
@@ -411,9 +554,10 @@ $initial = function_exists('mb_substr')
 
     <!-- Bottom navigation (mobile) -->
     <nav class="bnav gl">
-<a href="admin_dashboard.php" class="bn on"><svg class="ic" viewBox="0 0 24 24"><path d="M3 11l9-8 9 8v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg><span>Home</span></a>
-<a href="#clients" class="bn"><svg class="ic" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M23 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></svg><span>Clients</span></a>
-<a href="#payments" class="bn"><svg class="ic" viewBox="0 0 24 24"><path d="M2 6h20v12H2zM2 10h20"/></svg><span>Payments</span></a>
+        <a href="#dashboard-top" class="bn on"><svg class="ic" viewBox="0 0 24 24"><path d="M3 11l9-8 9 8v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg><span>Dashboard</span></a>
+        <a href="#clients" class="bn"><svg class="ic" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M23 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></svg><span>Subscribers</span></a>
+        <a href="#payments" class="bn"><svg class="ic" viewBox="0 0 24 24"><path d="M2 6h20v12H2zM2 10h20"/></svg><span>Billing</span></a>
+        <a href="#collections-overview" class="bn"><svg class="ic" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8M10 9H8"/></svg><span>Reports</span></a>
     </nav>
 </div>
 
