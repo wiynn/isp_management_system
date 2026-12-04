@@ -57,7 +57,7 @@ try {
     die("Database Query Failed: " . $e->getMessage());
 }
 
-// 5. Display-only helpers for the new UI (no database changes)
+// 5. Display-only helpers for the UI
 $hasPlan = !empty($client['promo_name']);
 
 // Days until due (negative = past due)
@@ -142,6 +142,9 @@ $initial = function_exists('mb_substr')
             <a href="select_plan.php" class="nv">
                 <svg class="ic" viewBox="0 0 24 24"><path d="M20 12l-8 8-9-9V3h8zM7.5 7.5h.01"/></svg>Plans
             </a>
+            <a href="profile.php" class="nv">
+                <svg class="ic" viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8"/></svg>Profile
+            </a>
         </nav>
 
         <div class="sp"></div>
@@ -158,13 +161,13 @@ $initial = function_exists('mb_substr')
                 <p><?= date('M d, Y') ?></p>
             </div>
             <div class="row gap-8">
-                <div class="usr">
+                <a href="profile.php" class="usr">
                     <i><?= htmlspecialchars($initial) ?></i>
                     <div>
                         <b><?= htmlspecialchars($client['fullname']) ?></b>
                         <small>Subscriber</small>
                     </div>
-                </div>
+                </a>
                 <a href="logout.php" class="so btn sm ghost" aria-label="Sign out">
                     <svg class="ic" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>
                 </a>
@@ -284,7 +287,10 @@ $initial = function_exists('mb_substr')
 
                     <!-- Account Overview -->
                     <div class="gl card">
-                        <h3>Account Overview</h3>
+                        <div class="row wrap">
+                            <h3>Account Overview</h3>
+                            <a href="profile.php" class="btn sm ghost">Edit Profile</a>
+                        </div>
                         <ul class="kv">
                             <li><span>Account ID</span><b>#<?= htmlspecialchars($client['user_id']) ?></b></li>
                             <li><span>Email</span><b><?= htmlspecialchars($client['email']) ?></b></li>
@@ -380,6 +386,9 @@ $initial = function_exists('mb_substr')
         </button>
         <a href="select_plan.php" class="bn">
             <svg class="ic" viewBox="0 0 24 24"><path d="M20 12l-8 8-9-9V3h8zM7.5 7.5h.01"/></svg><span>Plans</span>
+        </a>
+        <a href="profile.php" class="bn">
+            <svg class="ic" viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8"/></svg><span>Profile</span>
         </a>
     </nav>
 

@@ -1,6 +1,7 @@
 <?php
 session_start();
 require_once 'db.php';
+require_once 'mailer.php';
 
 // Security Check: Restrict strictly to Admin role
 if (!isset($_SESSION['user_id']) || !isset($_SESSION['user_role']) || $_SESSION['user_role'] !== 'admin') {
@@ -8,8 +9,61 @@ if (!isset($_SESSION['user_id']) || !isset($_SESSION['user_role']) || $_SESSION[
     exit;
 }
 
+// Handle CSV Report Export before any HTML output
+if (isset($_GET['export']) && $_GET['export'] === 'csv') {
+    try {
+        header('Content-Type: text/csv; charset=utf-8');
+        header('Content-Disposition: attachment; filename="xreadysage_isp_report_' . date('Y-m-d') . '.csv"');
+
+        $out = fopen('php://output', 'w');
+        fputcsv($out, ['Client Name', 'Email', 'Plan', 'Speed (Mbps)', 'Monthly Bill (PHP)', 'Due Date', 'Grace Days', 'Status']);
+
+        $csvSql = "SELECT u.fullname, u.email, p.name AS promo_name, p.speed_mbps, s.monthly_bill, s.due_date, s.grace_days, COALESCE(s.status, 'Active') AS sub_status
+                   FROM subscriptions s
+                   JOIN users u ON s.user_id = u.user_id
+                   JOIN promos p ON s.promo_id = p.promos_id
+                   WHERE u.role != 'admin'
+                   ORDER BY s.due_date ASC";
+        foreach ($pdo->query($csvSql) as $row) {
+            fputcsv($out, [
+                $row['fullname'],
+                $row['email'],
+                $row['promo_name'],
+                $row['speed_mbps'],
+                number_format((float)$row['monthly_bill'], 2, '.', ''),
+                $row['due_date'],
+                $row['grace_days'],
+                $row['sub_status']
+            ]);
+        }
+
+        fputcsv($out, []);
+        fputcsv($out, ['Reference #', 'Client Name', 'Method', 'Amount (PHP)', 'Status', 'Date']);
+        $txnCsvSql = "SELECT t.reference_number, u.fullname, t.payment_method, t.amount, t.status, t.created_at
+                      FROM transactions t
+                      JOIN users u ON t.user_id = u.user_id
+                      ORDER BY t.created_at DESC";
+        foreach ($pdo->query($txnCsvSql) as $tRow) {
+            fputcsv($out, [
+                $tRow['reference_number'],
+                $tRow['fullname'],
+                $tRow['payment_method'],
+                number_format((float)$tRow['amount'], 2, '.', ''),
+                $tRow['status'],
+                $tRow['created_at']
+            ]);
+        }
+
+        fclose($out);
+        exit;
+    } catch (\PDOException $e) {
+        die("CSV Export Failed: " . $e->getMessage());
+    }
+}
+
 $message = '';
 $error = '';
+$baseUrl = getIspBaseUrl();
 
 // Handle Actions
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -23,30 +77,56 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             // Update Transaction Status
             $stmt = $pdo->prepare("UPDATE transactions SET status = :status WHERE transaction_id = :id");
             $stmt->execute([':status' => $status, ':id' => $txn_id]);
+
+            // Fetch Transaction & Client details for email notification
+            $infoStmt = $pdo->prepare("
+                SELECT t.user_id, t.amount, t.reference_number, t.payment_method, u.fullname, u.email
+                FROM transactions t
+                JOIN users u ON t.user_id = u.user_id
+                WHERE t.transaction_id = :id
+            ");
+            $infoStmt->execute([':id' => $txn_id]);
+            $txnInfo = $infoStmt->fetch();
             
             // If completed, reactivate account, clear notices, and push due_date forward by 1 month
-            if ($status === 'Completed') {
-                $getUserIdStmt = $pdo->prepare("SELECT user_id FROM transactions WHERE transaction_id = :id");
-                $getUserIdStmt->execute([':id' => $txn_id]);
-                $target_user_id = $getUserIdStmt->fetchColumn();
+            if ($status === 'Completed' && $txnInfo) {
+                $target_user_id = (int)$txnInfo['user_id'];
 
-                if ($target_user_id) {
-                    $subStmt = $pdo->prepare("
-                        UPDATE subscriptions 
-                        SET status = 'Active', 
-                            grace_notice_sent = false, 
-                            disconnection_notice_sent = false,
-                            due_date = due_date + INTERVAL '1 month'
-                        WHERE user_id = :uid
-                    ");
-                    $subStmt->execute([':uid' => $target_user_id]);
+                $subStmt = $pdo->prepare("
+                    UPDATE subscriptions 
+                    SET status = 'Active', 
+                        grace_notice_sent = false, 
+                        disconnection_notice_sent = false,
+                        due_date = due_date + INTERVAL '1 month'
+                    WHERE user_id = :uid
+                ");
+                $subStmt->execute([':uid' => $target_user_id]);
 
-                    $userStmt = $pdo->prepare("UPDATE users SET status = 'Active' WHERE user_id = :uid");
-                    $userStmt->execute([':uid' => $target_user_id]);
-                }
+                $userStmt = $pdo->prepare("UPDATE users SET status = 'Active' WHERE user_id = :uid");
+                $userStmt->execute([':uid' => $target_user_id]);
+
+                sendIspEmail(
+                    $txnInfo['email'],
+                    $txnInfo['fullname'],
+                    "Payment Approved - Receipt #{$txnInfo['reference_number']}",
+                    "Payment Confirmed!",
+                    "Hi <strong>" . htmlspecialchars($txnInfo['fullname']) . "</strong>,<br><br>Your payment of <strong>₱" . number_format((float)$txnInfo['amount'], 2) . "</strong> via <strong>" . htmlspecialchars($txnInfo['payment_method']) . "</strong> (Ref: <strong>" . htmlspecialchars($txnInfo['reference_number']) . "</strong>) has been verified and approved. Your internet service is active.",
+                    "View Dashboard & Receipt",
+                    $baseUrl . "/dashboard.php#history"
+                );
+            } elseif ($status === 'Failed' && $txnInfo) {
+                sendIspEmail(
+                    $txnInfo['email'],
+                    $txnInfo['fullname'],
+                    "Payment Verification Issue - Ref #{$txnInfo['reference_number']}",
+                    "Payment Proof Rejected",
+                    "Hi <strong>" . htmlspecialchars($txnInfo['fullname']) . "</strong>,<br><br>We could not verify your recent payment submission (Ref: <strong>" . htmlspecialchars($txnInfo['reference_number']) . "</strong>). Please double-check your transaction reference and upload a clear payment screenshot.",
+                    "Resubmit Payment",
+                    $baseUrl . "/pay_bill.php"
+                );
             }
             
-            $message = "Transaction #{$txn_id} updated to '{$status}'.";
+            $message = "Transaction #{$txn_id} updated to '{$status}' and email notification sent.";
         } catch (\PDOException $e) {
             $error = "Failed to update transaction: " . $e->getMessage();
         }
@@ -66,26 +146,77 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 
-    // 3. Send Bulk Payment Due Notices
+    // 3. Send Bulk Payment Due Notices (Database flag + Brevo Email)
     if (isset($_POST['send_bulk_due_notices'])) {
         try {
+            $dueQuery = $pdo->query("
+                SELECT s.subscriptions_id, s.monthly_bill, s.due_date, u.fullname, u.email, p.name AS promo_name
+                FROM subscriptions s
+                JOIN users u ON s.user_id = u.user_id
+                JOIN promos p ON s.promo_id = p.promos_id
+                WHERE s.due_date <= CURRENT_DATE + INTERVAL '3 days'
+                  AND COALESCE(s.status, 'Active') != 'Disconnected'
+                  AND u.role != 'admin'
+            ");
+            $dueClients = $dueQuery->fetchAll();
+
             $sql = "UPDATE subscriptions 
                     SET grace_notice_sent = true 
                     WHERE due_date <= CURRENT_DATE + INTERVAL '3 days' AND status != 'Disconnected'";
             $pdo->exec($sql);
-            $message = "Bulk payment due notices flagged for all clients due within 3 days.";
+
+            $sentCount = 0;
+            foreach ($dueClients as $dc) {
+                $ok = sendIspEmail(
+                    $dc['email'],
+                    $dc['fullname'],
+                    "Payment Due Reminder - XREADYSAGE Mini ISP",
+                    "Upcoming / Due Internet Bill",
+                    "Hi <strong>" . htmlspecialchars($dc['fullname']) . "</strong>,<br><br>This is a friendly reminder for your <strong>" . htmlspecialchars($dc['promo_name']) . "</strong> subscription.<br>Amount Due: <strong>₱" . number_format((float)$dc['monthly_bill'], 2) . "</strong><br>Due Date: <strong>" . date('M d, Y', strtotime($dc['due_date'])) . "</strong><br><br>Please settle your balance on or before the due date to avoid service interruption.",
+                    "Pay Bill Now",
+                    $baseUrl . "/pay_bill.php"
+                );
+                if ($ok) $sentCount++;
+            }
+
+            $message = "Due notices flagged for " . count($dueClients) . " account(s) (" . $sentCount . " email(s) delivered via Brevo).";
         } catch (\PDOException $e) {
             $error = "Failed to send bulk notices: " . $e->getMessage();
         }
     }
 
-    // 4. Send Notice of Disconnection
+    // 4. Send Notice of Disconnection (Database flag + Brevo Email)
     if (isset($_POST['send_disconnection_notice'])) {
         try {
             $sub_id = (int)$_POST['subscriptions_id'];
             $stmt = $pdo->prepare("UPDATE subscriptions SET disconnection_notice_sent = true WHERE subscriptions_id = :id");
             $stmt->execute([':id' => $sub_id]);
-            $message = "Notice of Disconnection issued to client.";
+
+            $cStmt = $pdo->prepare("
+                SELECT s.monthly_bill, s.due_date, s.grace_days, u.fullname, u.email, p.name AS promo_name
+                FROM subscriptions s
+                JOIN users u ON s.user_id = u.user_id
+                JOIN promos p ON s.promo_id = p.promos_id
+                WHERE s.subscriptions_id = :id
+            ");
+            $cStmt->execute([':id' => $sub_id]);
+            $cInfo = $cStmt->fetch();
+
+            $emailNote = '';
+            if ($cInfo) {
+                $sent = sendIspEmail(
+                    $cInfo['email'],
+                    $cInfo['fullname'],
+                    "URGENT: Notice of Disconnection - XREADYSAGE Mini ISP",
+                    "Notice of Disconnection",
+                    "Hi <strong>" . htmlspecialchars($cInfo['fullname']) . "</strong>,<br><br>Your <strong>" . htmlspecialchars($cInfo['promo_name']) . "</strong> account has an overdue balance of <strong>₱" . number_format((float)$cInfo['monthly_bill'], 2) . "</strong> (Due Date: " . date('M d, Y', strtotime($cInfo['due_date'])) . ").<br><br>Please settle your balance immediately to prevent temporary disconnection of your broadband service.",
+                    "Settle Balance Immediately",
+                    $baseUrl . "/pay_bill.php"
+                );
+                $emailNote = $sent ? " Email sent to {$cInfo['email']}." : "";
+            }
+
+            $message = "Notice of Disconnection issued to client." . $emailNote;
         } catch (\PDOException $e) {
             $error = "Failed to send disconnection notice: " . $e->getMessage();
         }
@@ -298,7 +429,7 @@ $hLast30 = max(18, (int)round(($colLast30 / $maxCol) * 115));
 
             <!-- VIEW 1: DASHBOARD OVERVIEW -->
             <div data-pane="dashboard">
-                <!-- 6-Card KPI Strip (matches screenshot layout) -->
+                <!-- 6-Card KPI Strip -->
                 <div class="stats">
                     <div class="gl card stat">
                         <span class="lbl">Subscribers</span>
@@ -338,7 +469,7 @@ $hLast30 = max(18, (int)round(($colLast30 / $maxCol) * 115));
                         <form action="admin_dashboard.php" method="POST">
                             <button type="submit" name="send_bulk_due_notices">
                                 <em>2</em>
-                                <span><b>Send bulk due notice</b><small><?= (int)$totalSubscribersCount ?> with balances</small></span>
+                                <span><b>Send bulk due notice</b><small>Email reminders via Brevo</small></span>
                             </button>
                         </form>
                         <button type="button" data-nav-view="billing">
@@ -607,7 +738,10 @@ $hLast30 = max(18, (int)round(($colLast30 / $maxCol) * 115));
                         </div>
                     </div>
                     <div class="gl card">
-                        <h3>Account &amp; Billing Summary</h3>
+                        <div class="row wrap">
+                            <h3>Account &amp; Billing Summary</h3>
+                            <a href="admin_dashboard.php?export=csv" class="btn sm">Export CSV</a>
+                        </div>
                         <ul class="kv">
                             <li><span>Total Active Subscribers</span><b><?= (int)$activeCount ?></b></li>
                             <li><span>Overdue Accounts</span><b><?= (int)$overdueCount ?></b></li>

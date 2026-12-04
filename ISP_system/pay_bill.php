@@ -11,6 +11,12 @@ if (!isset($_SESSION['user_id'])) {
 $user_id = $_SESSION['user_id'];
 $error = '';
 
+// Optional E-Wallet Account Details from Environment Variables (with clean defaults)
+$gcashName   = getenv('GCASH_ACCOUNT_NAME') ?: 'XREADYSAGE Mini ISP';
+$gcashNumber = getenv('GCASH_ACCOUNT_NUMBER') ?: '0917-000-0000';
+$mayaName    = getenv('MAYA_ACCOUNT_NAME') ?: 'XREADYSAGE Mini ISP';
+$mayaNumber  = getenv('MAYA_ACCOUNT_NUMBER') ?: '0918-000-0000';
+
 // 1. Fetch Client Subscription Details
 try {
     $sql = "SELECT s.monthly_bill, p.name AS promo_name 
@@ -134,14 +140,15 @@ $initial = function_exists('mb_substr')
     <!-- Sidebar (desktop) -->
     <aside class="side gl">
         <a href="dashboard.php" class="brand">
-<svg class="lgo"><use href="#lg-m"/></svg>
-<div class="wm"><p><b>XREADY</b><span>SAGE</span></p><small>MINI ISP</small></div>
-</a>
+            <svg class="lgo"><use href="#lg-m"/></svg>
+            <div class="wm"><p><b>XREADY</b><span>SAGE</span></p><small>MINI ISP</small></div>
+        </a>
         <nav>
-<a href="dashboard.php" class="nv"><svg class="ic" viewBox="0 0 24 24"><path d="M3 11l9-8 9 8v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg>Overview</a>
-<a href="pay_bill.php" class="nv on"><svg class="ic" viewBox="0 0 24 24"><path d="M2 6h20v12H2zM2 10h20"/></svg>Pay Bill</a>
-<a href="dashboard.php#history" class="nv"><svg class="ic" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8M8 17h8"/></svg>Receipts</a>
-<a href="select_plan.php" class="nv"><svg class="ic" viewBox="0 0 24 24"><path d="M20 12l-8 8-9-9V3h8zM7.5 7.5h.01"/></svg>Plans</a>
+            <a href="dashboard.php" class="nv"><svg class="ic" viewBox="0 0 24 24"><path d="M3 11l9-8 9 8v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg>Overview</a>
+            <a href="pay_bill.php" class="nv on"><svg class="ic" viewBox="0 0 24 24"><path d="M2 6h20v12H2zM2 10h20"/></svg>Pay Bill</a>
+            <a href="dashboard.php#history" class="nv"><svg class="ic" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8M8 17h8"/></svg>Receipts</a>
+            <a href="select_plan.php" class="nv"><svg class="ic" viewBox="0 0 24 24"><path d="M20 12l-8 8-9-9V3h8zM7.5 7.5h.01"/></svg>Plans</a>
+            <a href="profile.php" class="nv"><svg class="ic" viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8"/></svg>Profile</a>
         </nav>
         <div class="sp"></div>
         <a href="logout.php" class="nv"><svg class="ic" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>Sign out</a>
@@ -154,13 +161,13 @@ $initial = function_exists('mb_substr')
                 <p><?= date('M d, Y') ?></p>
             </div>
             <div class="row gap-8">
-                <div class="usr">
+                <a href="profile.php" class="usr">
                     <i><?= htmlspecialchars($initial) ?></i>
                     <div>
                         <b><?= htmlspecialchars($displayName) ?></b>
                         <small>Subscriber</small>
                     </div>
-                </div>
+                </a>
                 <a href="logout.php" class="so btn sm ghost" aria-label="Sign out"><svg class="ic" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg></a>
             </div>
         </header>
@@ -178,31 +185,43 @@ $initial = function_exists('mb_substr')
                 <span class="lbl">Amount due</span>
                 <div class="big">₱<?= number_format($subscription['monthly_bill'], 2) ?></div>
 
-                <form action="pay_bill.php" method="POST" enctype="multipart/form-data" class="mt-20">
+                <form action="pay_bill.php" method="POST" enctype="multipart/form-data" class="mt-20" id="payBillForm">
                     <span class="lbl">Select payment method</span>
                     <div class="opts mb-20">
                         <label class="opt">
                             <input type="radio" name="payment_method" value="GCash" required>
-                            <span><b>E-Wallet: GCash</b><small>Upload your payment screenshot</small></span>
+                            <span><b>E-Wallet: GCash</b><small>Send to our GCash &amp; upload screenshot</small></span>
                         </label>
                         <label class="opt">
                             <input type="radio" name="payment_method" value="Maya">
-                            <span><b>E-Wallet: Maya</b><small>Upload your payment screenshot</small></span>
+                            <span><b>E-Wallet: Maya</b><small>Send to our Maya &amp; upload screenshot</small></span>
                         </label>
                         <label class="opt">
                             <input type="radio" name="payment_method" value="Over-The-Counter">
-                            <span><b>Over-The-Counter (OTC)</b><small>Pay at our office</small></span>
+                            <span><b>Over-The-Counter (OTC)</b><small>Pay directly at our office</small></span>
                         </label>
                     </div>
 
-                    <!-- Proof upload: shown for GCash / Maya by script.js -->
+                    <!-- Dynamic E-Wallet Account Instructions -->
+                    <div id="ewalletInfoBox" class="alert" style="display:none; margin-bottom:16px;">
+                        <strong id="ewalletTitle">GCash Payment Instructions</strong>
+                        <p style="margin:6px 0 0; font-size:13px;">
+                            Account Name: <strong id="ewalletAccName"><?= htmlspecialchars($gcashName) ?></strong><br>
+                            Mobile Number: <strong id="ewalletAccNum"><?= htmlspecialchars($gcashNumber) ?></strong><br>
+                            Amount to Send: <strong>₱<?= number_format($subscription['monthly_bill'], 2) ?></strong>
+                        </p>
+                    </div>
+
+                    <!-- Proof upload: shown for GCash / Maya -->
                     <div id="proof_section" class="proof-upload-box">
                         <label>Upload Receipt/Proof (JPG, PNG, PDF)
                             <input type="file" name="payment_proof" id="payment_proof" accept="image/*,.pdf" class="file-input">
                         </label>
+                        <small id="compressStatus" class="mut" style="display:block; margin-top:6px;"></small>
+                        <img id="proofPreviewImg" alt="Receipt Preview" style="display:none; max-width:160px; max-height:160px; border-radius:10px; margin-top:10px; border:1px solid rgba(148,163,184,.35);">
                     </div>
 
-                    <button type="submit" class="btn block">Confirm Payment</button>
+                    <button type="submit" class="btn block" id="submitPayBtn">Confirm Payment</button>
                 </form>
             </div>
         </section>
@@ -210,13 +229,117 @@ $initial = function_exists('mb_substr')
 
     <!-- Bottom navigation (mobile) -->
     <nav class="bnav gl">
-<a href="dashboard.php" class="bn"><svg class="ic" viewBox="0 0 24 24"><path d="M3 11l9-8 9 8v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg><span>Home</span></a>
-<a href="pay_bill.php" class="bn on"><svg class="ic" viewBox="0 0 24 24"><path d="M2 6h20v12H2zM2 10h20"/></svg><span>Pay</span></a>
-<a href="dashboard.php#history" class="bn"><svg class="ic" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8M8 17h8"/></svg><span>Receipts</span></a>
-<a href="select_plan.php" class="bn"><svg class="ic" viewBox="0 0 24 24"><path d="M20 12l-8 8-9-9V3h8zM7.5 7.5h.01"/></svg><span>Plans</span></a>
+        <a href="dashboard.php" class="bn"><svg class="ic" viewBox="0 0 24 24"><path d="M3 11l9-8 9 8v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg><span>Home</span></a>
+        <a href="pay_bill.php" class="bn on"><svg class="ic" viewBox="0 0 24 24"><path d="M2 6h20v12H2zM2 10h20"/></svg><span>Pay</span></a>
+        <a href="dashboard.php#history" class="bn"><svg class="ic" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8M8 17h8"/></svg><span>Receipts</span></a>
+        <a href="select_plan.php" class="bn"><svg class="ic" viewBox="0 0 24 24"><path d="M20 12l-8 8-9-9V3h8zM7.5 7.5h.01"/></svg><span>Plans</span></a>
+        <a href="profile.php" class="bn"><svg class="ic" viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8"/></svg><span>Profile</span></a>
     </nav>
 </div>
 
 <script src="script.js?v=1.0"></script>
+<script>
+(function () {
+    const walletData = {
+        GCash: {
+            title: 'GCash Payment Instructions',
+            name: <?= json_encode($gcashName) ?>,
+            number: <?= json_encode($gcashNumber) ?>
+        },
+        Maya: {
+            title: 'Maya Payment Instructions',
+            name: <?= json_encode($mayaName) ?>,
+            number: <?= json_encode($mayaNumber) ?>
+        }
+    };
+
+    const radios = document.querySelectorAll('input[name="payment_method"]');
+    const infoBox = document.getElementById('ewalletInfoBox');
+    const titleEl = document.getElementById('ewalletTitle');
+    const nameEl = document.getElementById('ewalletAccName');
+    const numEl = document.getElementById('ewalletAccNum');
+    const fileInput = document.getElementById('payment_proof');
+    const statusEl = document.getElementById('compressStatus');
+    const previewImg = document.getElementById('proofPreviewImg');
+
+    radios.forEach(function (radio) {
+        radio.addEventListener('change', function () {
+            if (walletData[radio.value]) {
+                titleEl.textContent = walletData[radio.value].title;
+                nameEl.textContent = walletData[radio.value].name;
+                numEl.textContent = walletData[radio.value].number;
+                infoBox.style.display = 'block';
+            } else {
+                infoBox.style.display = 'none';
+            }
+        });
+    });
+
+    // Client-side image compression before upload (resizes large phone screenshots to <=1080px JPEG)
+    if (fileInput) {
+        fileInput.addEventListener('change', function () {
+            const file = fileInput.files && fileInput.files[0];
+            if (!file) {
+                previewImg.style.display = 'none';
+                statusEl.textContent = '';
+                return;
+            }
+
+            if (!file.type.startsWith('image/')) {
+                previewImg.style.display = 'none';
+                statusEl.textContent = 'Selected document: ' + file.name;
+                return;
+            }
+
+            const origKB = Math.round(file.size / 1024);
+            statusEl.textContent = 'Optimizing screenshot (' + origKB + ' KB)...';
+
+            const reader = new FileReader();
+            reader.onload = function (ev) {
+                const img = new Image();
+                img.onload = function () {
+                    const maxDim = 1080;
+                    let w = img.width;
+                    let h = img.height;
+                    if (w > maxDim || h > maxDim) {
+                        if (w > h) {
+                            h = Math.round(h * (maxDim / w));
+                            w = maxDim;
+                        } else {
+                            w = Math.round(w * (maxDim / h));
+                            h = maxDim;
+                        }
+                    }
+
+                    const canvas = document.createElement('canvas');
+                    canvas.width = w;
+                    canvas.height = h;
+                    const ctx = canvas.getContext('2d');
+                    ctx.drawImage(img, 0, 0, w, h);
+
+                    canvas.toBlob(function (blob) {
+                        if (!blob) return;
+                        const compressedFile = new File([blob], file.name.replace(/\.[^.]+$/, '.jpg'), {
+                            type: 'image/jpeg',
+                            lastModified: Date.now()
+                        });
+
+                        const dt = new DataTransfer();
+                        dt.items.add(compressedFile);
+                        fileInput.files = dt.files;
+
+                        const newKB = Math.round(compressedFile.size / 1024);
+                        statusEl.textContent = 'Ready to upload (' + newKB + ' KB optimized from ' + origKB + ' KB)';
+                        previewImg.src = URL.createObjectURL(compressedFile);
+                        previewImg.style.display = 'block';
+                    }, 'image/jpeg', 0.78);
+                };
+                img.src = ev.target.result;
+            };
+            reader.readAsDataURL(file);
+        });
+    }
+})();
+</script>
 </body>
 </html>
