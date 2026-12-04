@@ -267,6 +267,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $stmt2 = $pdo->prepare("UPDATE users SET status = 'Active' WHERE user_id = :uid");
                 $stmt2->execute([':uid' => $uid]);
 
+                $message = "Client account #{$uid} reconnected and set to Active.";
+            }
+        } catch (\PDOException $e) {
+            $error = "Failed to reconnect account: " . $e->getMessage();
+        }
+    }
+
     // 7. Rewind All Active Cycles by Custom Days
     if (isset($_POST['rewind_day_all'])) {
         $shiftDays = max(1, min(365, (int)($_POST['shift_days'] ?? 1)));
