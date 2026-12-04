@@ -274,8 +274,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 
-    // 7. Set Due Date to 2 Days From Now (for testing Bulk Due Notices)
-    if (isset($_POST['simulate_due_soon'])) {
     // 7. Fast-Forward Billing Cycle by 15 Days (Single Subscriber)
     if (isset($_POST['fast_forward_sub'])) {
         try {
