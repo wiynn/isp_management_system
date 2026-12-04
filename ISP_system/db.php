@@ -1,11 +1,12 @@
 <?php
-$host = 'localhost';
-$port = '5432'; // Default PostgreSQL port
-$db   = 'isp_database';
-$user = 'postgres'; // Your PostgreSQL username (usually postgres)
-$pass = '1234'; // Replace with your pgAdmin password
+$host    = getenv('DB_HOST') ?: 'localhost';
+$port    = getenv('DB_PORT') ?: '5432';
+$db      = getenv('DB_NAME') ?: 'isp_database';
+$user    = getenv('DB_USER') ?: 'postgres';
+$pass    = getenv('DB_PASS') ?: '1234';
+$sslmode = getenv('DB_SSLMODE') ?: 'prefer';
 
-$dsn = "pgsql:host=$host;port=$port;dbname=$db";
+$dsn = "pgsql:host=$host;port=$port;dbname=$db;sslmode=$sslmode";
 $options = [
     PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
     PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
@@ -13,10 +14,8 @@ $options = [
 ];
 
 try {
-     $pdo = new PDO($dsn, $user, $pass, $options);
-     // Uncomment the line below if you want to test the connection in your browser:
-     // echo "Database connected successfully!";
+    $pdo = new PDO($dsn, $user, $pass, $options);
 } catch (\PDOException $e) {
-     die("Database connection failed: " . $e->getMessage());
+    die("Database connection failed: " . $e->getMessage());
 }
 ?>
