@@ -169,7 +169,7 @@ $initial = function_exists('mb_substr')
                 <p><?= date('M d, Y') ?></p>
             </div>
             <div class="row gap-8">
-                <a href="profile.php" class="usr">
+                <a href="profile.php" class="usr" style="text-decoration:none; color:inherit;">
                     <i><?= htmlspecialchars($initial) ?></i>
                     <div>
                         <b><?= htmlspecialchars($client['fullname']) ?></b>
