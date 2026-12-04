@@ -35,32 +35,36 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $amount = $subscription['monthly_bill'];
     $ref_number = 'TXN-' . date('Ymd') . '-' . strtoupper(substr(uniqid(), -4));
     $status = 'Pending';
-    $proof_filename = null;
+    $proof_data = null;
 
-    // Handle File Upload for GCash / Maya
+    // Handle File Upload for GCash / Maya (stored permanently as Data URI in PostgreSQL)
     if (in_array($payment_method, ['GCash', 'Maya'])) {
         if (isset($_FILES['payment_proof']) && $_FILES['payment_proof']['error'] === UPLOAD_ERR_OK) {
             $fileTmpPath = $_FILES['payment_proof']['tmp_name'];
             $fileName = $_FILES['payment_proof']['name'];
+            $fileSize = (int)$_FILES['payment_proof']['size'];
             $fileExtension = strtolower(pathinfo($fileName, PATHINFO_EXTENSION));
 
             $allowedExtensions = ['jpg', 'jpeg', 'png', 'pdf'];
-            if (in_array($fileExtension, $allowedExtensions)) {
-                $newFileName = 'proof_' . time() . '_' . $user_id . '.' . $fileExtension;
-                $uploadFileDir = './uploads/';
-                
-                if (!is_dir($uploadFileDir)) {
-                    mkdir($uploadFileDir, 0755, true);
-                }
+            $mimeMap = [
+                'jpg'  => 'image/jpeg',
+                'jpeg' => 'image/jpeg',
+                'png'  => 'image/png',
+                'pdf'  => 'application/pdf'
+            ];
 
-                $dest_path = $uploadFileDir . $newFileName;
-                if (move_uploaded_file($fileTmpPath, $dest_path)) {
-                    $proof_filename = $newFileName;
-                } else {
-                    $error = "There was an error moving the uploaded payment proof.";
-                }
-            } else {
+            if (!in_array($fileExtension, $allowedExtensions)) {
                 $error = "Invalid file type. Only JPG, PNG, and PDF files are allowed.";
+            } elseif ($fileSize > 5 * 1024 * 1024) {
+                $error = "File is too large. Maximum size is 5MB.";
+            } else {
+                $binaryContent = file_get_contents($fileTmpPath);
+                if ($binaryContent !== false) {
+                    $mimeType = $mimeMap[$fileExtension];
+                    $proof_data = 'data:' . $mimeType . ';base64,' . base64_encode($binaryContent);
+                } else {
+                    $error = "Failed to read the uploaded payment proof.";
+                }
             }
         } else {
             $error = "Please upload payment proof for " . htmlspecialchars($payment_method) . ".";
@@ -78,7 +82,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 ':payment_method' => $payment_method,
                 ':ref_number'     => $ref_number,
                 ':status'         => $status,
-                ':proof'          => $proof_filename
+                ':proof'          => $proof_data
             ]);
 
             header("Location: dashboard.php?payment=success");

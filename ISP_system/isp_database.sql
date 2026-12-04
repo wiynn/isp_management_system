@@ -124,7 +124,7 @@ CREATE TABLE public.transactions (
     reference_number character varying(100) NOT NULL,
     status character varying(15) DEFAULT 'Pending'::character varying,
     created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP,
-    payment_proof character varying(255) DEFAULT NULL::character varying,
+    payment_proof text,
     CONSTRAINT transactions_payment_method_check CHECK (((payment_method)::text = ANY ((ARRAY['GCash'::character varying, 'Maya'::character varying, 'Over-The-Counter'::character varying])::text[]))),
     CONSTRAINT transactions_status_check CHECK (((status)::text = ANY ((ARRAY['Pending'::character varying, 'Completed'::character varying, 'Failed'::character varying])::text[])))
 );
@@ -164,6 +164,8 @@ ALTER SEQUENCE public.transactions_id_seq OWNED BY public.transactions.transacti
 
 CREATE TABLE public.users (
     user_id integer CONSTRAINT users_id_not_null NOT NULL,
+    firstname character varying(100) DEFAULT NULL::character varying,
+    lastname character varying(100) DEFAULT NULL::character varying,
     fullname character varying(100) NOT NULL,
     email character varying(100) NOT NULL,
     password character varying(255) NOT NULL,
@@ -260,7 +262,6 @@ COPY public.promos (promos_id, name, speed_mbps, price, description) FROM stdin;
 --
 
 COPY public.subscriptions (subscriptions_id, user_id, promo_id, monthly_bill, due_date, grace_days, grace_notice_sent, disconnection_notice_sent, status) FROM stdin;
-2	8	2	1499.00	2026-11-27	3	f	f	Active
 1	3	3	2199.00	2027-01-27	5	f	f	Active
 \.
 
@@ -288,11 +289,11 @@ COPY public.transactions (transaction_id, user_id, amount, payment_method, refer
 -- Data for Name: users; Type: TABLE DATA; Schema: public; Owner: postgres
 --
 
-COPY public.users (user_id, fullname, email, password, role, status, created_at, phone, address, verification_token, is_verified, reset_token, reset_token_expires) FROM stdin;
-8	System Administrator	admin@isp.com	$2y$12$NMzyP2e3SgSHMAseHdrlq.SBp1eJ7uwujM5rqw3VKgUYte9SWKhry	admin	Active	2026-10-28 00:29:34.848874	\N	\N	\N	f	\N	\N
-3	tonton	wayne@gmail.com	$2y$12$iex7aBTBuyBTJgxbRyvzS.E/HEhY.h/9J8vJAfHdrs2Om69qFLqES	client	Active	2026-10-27 23:25:58.644374	\N	\N	\N	f	\N	\N
-1	wayne mocorro	radelabellido16@gmail.com	$2y$12$x8gFXH3siA/V8UQZca2ErOyV7YX2ifpCk7Ldt4/isHmDwOS9ymnhO	client	Active	2026-10-27 23:21:24.727089	\N	\N	\N	f	9e48826d1d7dd482a7f3627ca7145a8d	2026-10-28 03:00:23.612668
-9	WAkaka	arak@gmail.com	$2y$12$48bx3CkFUxg3KOw565fJ/OGdEP6N92C/.a88SXKfqxNuGYXwGqe6e	client	Active	2026-10-31 00:01:28.722384	09123456666	Picok	ec0cbbc10e77b0374704c9e8617ba39c	f	0ab54115217c6c2fdbd7b2badf037fb9	2026-10-31 01:01:45.624775
+COPY public.users (user_id, firstname, lastname, fullname, email, password, role, status, created_at, phone, address, verification_token, is_verified, reset_token, reset_token_expires) FROM stdin;
+8	System	Administrator	System Administrator	admin@isp.com	$2y$12$NMzyP2e3SgSHMAseHdrlq.SBp1eJ7uwujM5rqw3VKgUYte9SWKhry	admin	Active	2026-10-28 00:29:34.848874	\N	\N	\N	f	\N	\N
+3	tonton	\N	tonton	wayne@gmail.com	$2y$12$iex7aBTBuyBTJgxbRyvzS.E/HEhY.h/9J8vJAfHdrs2Om69qFLqES	client	Active	2026-10-27 23:25:58.644374	\N	\N	\N	f	\N	\N
+1	wayne	mocorro	wayne mocorro	radelabellido16@gmail.com	$2y$12$x8gFXH3siA/V8UQZca2ErOyV7YX2ifpCk7Ldt4/isHmDwOS9ymnhO	client	Active	2026-10-27 23:21:24.727089	\N	\N	\N	f	9e48826d1d7dd482a7f3627ca7145a8d	2026-10-28 03:00:23.612668
+9	WAkaka	\N	WAkaka	arak@gmail.com	$2y$12$48bx3CkFUxg3KOw565fJ/OGdEP6N92C/.a88SXKfqxNuGYXwGqe6e	client	Active	2026-10-31 00:01:28.722384	09123456666	Picok	ec0cbbc10e77b0374704c9e8617ba39c	f	0ab54115217c6c2fdbd7b2badf037fb9	2026-10-31 01:01:45.624775
 \.
 
 
@@ -311,7 +312,7 @@ SELECT pg_catalog.setval('public.promos_id_seq', 3, true);
 -- Name: subscriptions_id_seq; Type: SEQUENCE SET; Schema: public; Owner: postgres
 --
 
-SELECT pg_catalog.setval('public.subscriptions_id_seq', 2, true);
+SELECT pg_catalog.setval('public.subscriptions_id_seq', 1, true);
 
 
 --
@@ -411,4 +412,3 @@ ALTER TABLE ONLY public.transactions
 --
 
 \unrestrict CUjhLdRikTU15xUcqnNPgDkmovY8FPZDw3AsmOaPDwzZKTDnCgRgkgoMIDxd4c2
-

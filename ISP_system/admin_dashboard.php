@@ -533,15 +533,27 @@ $hLast30 = max(18, (int)round(($colLast30 / $maxCol) * 115));
                                     <td data-l="Proof">
                                         <?php if (!empty($txn['payment_proof'])): ?>
                                             <?php
-                                                $ext = strtolower(pathinfo($txn['payment_proof'], PATHINFO_EXTENSION));
-                                                $filePath = 'uploads/' . htmlspecialchars($txn['payment_proof']);
+                                                $rawProof = $txn['payment_proof'];
+                                                $isDataUri = (strpos($rawProof, 'data:') === 0);
                                             ?>
-                                            <?php if (in_array($ext, ['jpg', 'jpeg', 'png'])): ?>
-                                                <a href="<?= $filePath ?>" target="_blank" rel="noopener">
-                                                    <img src="<?= $filePath ?>" alt="Proof" class="proof-thumbnail">
-                                                </a>
+                                            <?php if ($isDataUri): ?>
+                                                <?php if (strpos($rawProof, 'data:image/') === 0): ?>
+                                                    <img src="<?= htmlspecialchars($rawProof) ?>" alt="Proof" class="proof-thumbnail">
+                                                <?php else: ?>
+                                                    <a href="<?= htmlspecialchars($rawProof) ?>" download="<?= htmlspecialchars($txn['reference_number']) ?>.pdf" class="btn sm ghost">Download PDF</a>
+                                                <?php endif; ?>
                                             <?php else: ?>
-                                                <a href="<?= $filePath ?>" target="_blank" rel="noopener" class="btn sm ghost">View Document</a>
+                                                <?php
+                                                    $ext = strtolower(pathinfo($rawProof, PATHINFO_EXTENSION));
+                                                    $filePath = 'uploads/' . htmlspecialchars($rawProof);
+                                                ?>
+                                                <?php if (in_array($ext, ['jpg', 'jpeg', 'png'])): ?>
+                                                    <a href="<?= $filePath ?>" target="_blank" rel="noopener">
+                                                        <img src="<?= $filePath ?>" alt="Proof" class="proof-thumbnail">
+                                                    </a>
+                                                <?php else: ?>
+                                                    <a href="<?= $filePath ?>" target="_blank" rel="noopener" class="btn sm ghost">View Document</a>
+                                                <?php endif; ?>
                                             <?php endif; ?>
                                         <?php else: ?>
                                             <span class="mut">No File</span>
