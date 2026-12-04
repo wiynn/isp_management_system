@@ -267,81 +267,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $error = "Failed to reconnect account: " . $e->getMessage();
         }
     }
-}
 
-try {
-    // Analytics Counters
-    $activeCount = $pdo->query("SELECT COUNT(*) FROM subscriptions WHERE status = 'Active'")->fetchColumn();
-    $disconnectedCount = $pdo->query("SELECT COUNT(*) FROM subscriptions WHERE status = 'Disconnected'")->fetchColumn();
-    $pendingTxns = $pdo->query("SELECT COUNT(*) FROM transactions WHERE status = 'Pending'")->fetchColumn();
-
-    // Fetch Subscribed Clients Tracking
-    $clientsSql = "SELECT 
-                    s.subscriptions_id, s.user_id, s.monthly_bill, s.due_date, s.grace_days, 
-                    (s.due_date + (s.grace_days || ' days')::INTERVAL)::DATE AS grace_until_date,
-                    COALESCE(s.status, 'Active') AS sub_status, s.grace_notice_sent, s.disconnection_notice_sent,
-                    u.fullname, u.email, u.role,
-                    p.name AS promo_name, p.speed_mbps
-                   FROM subscriptions s
-                   JOIN users u ON s.user_id = u.user_id
-                   JOIN promos p ON s.promo_id = p.promos_id
-                   WHERE u.role != 'admin' AND u.user_id != " . (int)$_SESSION['user_id'] . "
-                   ORDER BY s.due_date ASC";
-    $subscribedClients = $pdo->query($clientsSql)->fetchAll();
-
-    // Fetch Transactions Including Payment Proof Files
-    $txnSql = "SELECT t.transaction_id, t.reference_number, t.amount, t.payment_method, t.status, t.payment_proof, t.created_at, u.fullname 
-               FROM transactions t
-               JOIN users u ON t.user_id = u.user_id
-               ORDER BY t.created_at DESC";
-    $transactions = $pdo->query($txnSql)->fetchAll();
-
-} catch (\PDOException $e) {
-    die("Database Query Failed: " . $e->getMessage());
-}
-
-$displayName = $_SESSION['fullname'] ?? 'Administrator';
-$initial = function_exists('mb_substr')
-    ? mb_strtoupper(mb_substr($displayName, 0, 1))
-    : strtoupper(substr($displayName, 0, 1));
-
-// Exclude administrator account from subscriber tracking & counts
-$subscriberRecords = array_values(array_filter($subscribedClients, function ($client) {
-    $name = strtolower(trim($client['fullname'] ?? ''));
-    $email = strtolower(trim($client['email'] ?? ''));
-    $role = strtolower(trim($client['role'] ?? ''));
-    return $role !== 'admin'
-        && (int)$client['user_id'] !== (int)($_SESSION['user_id'] ?? 0)
-        && strpos($name, 'admin') === false
-        && $email !== 'admin@isp.com';
-}));
-
-// Derived visual values from existing fetched arrays (zero extra SQL queries)
-$totalSubscribersCount = count($subscriberRecords);
-$overdueCount = 0;
-$outstandingTotal = 0.0;
-foreach ($subscriberRecords as $sc) {
-    if ($sc['sub_status'] !== 'Disconnected' && strtotime($sc['due_date']) < strtotime('today')) {
-        $overdueCount++;
-    }
-    if ($sc['sub_status'] !== 'Disconnected') {
-        $outstandingTotal += (float)$sc['monthly_bill'];
-    }
-}
-
-$colLast30 = 0.0;
-$col31to60 = 0.0;
-$col61to90 = 0.0;
-$nowTs = time();
-foreach ($transactions as $tx) {
-    if ($tx['status'] === 'Completed') {
-        $ageDays = ($nowTs - strtotime($tx['created_at'])) / 86400;
-        if ($ageDays <= 30) {
-            $colLast30 += (float)$tx['amount'];
-        } elseif ($ageDays <= 60) {
-            $col31to60 += (float)$tx['amount'];
-        } elseif ($ageDays <= 90) {
-            $col61to90 += (float)$tx['amount'];
+    // 7. Set Due Date to 2 Days From Now (for testing Bulk Due Notices)
+    if (isset($_POST['simulate_due_soon'])) {
+        try {
+            $sub_id = (int)$_POST['subscriptions_id'];
+            $stmt = $pdo->prepare("UPDATE subscriptions SET due_date = CURRENT_DATE + INTERVAL '2 days', grace_notice_sent = false WHERE subscriptions_id = :id");
+            $stmt->execute([':id' => $sub_id]);
+            $message = "Subscription #{$sub_id} due date set to 2 days from today. You can now test 'Send Bulk Due Notices'!";
+        } catch (\PDOException $e) {
+            $error = "Failed to update due date: " . $e->getMessage();
         }
     }
 }
@@ -609,6 +544,10 @@ $hLast30 = max(18, (int)round(($colLast30 / $maxCol) * 115));
                                     </td>
                                     <td class="r">
                                         <div class="action-row">
+                                            <form action="admin_dashboard.php" method="POST">
+                                                <input type="hidden" name="subscriptions_id" value="<?= (int)$client['subscriptions_id'] ?>">
+                                                <button type="submit" name="simulate_due_soon" class="btn sm ghost" title="Set due date to 2 days from today for testing">Test Due</button>
+                                            </form>
                                             <form action="admin_dashboard.php" method="POST">
                                                 <input type="hidden" name="subscriptions_id" value="<?= (int)$client['subscriptions_id'] ?>">
                                                 <button type="submit" name="send_disconnection_notice" class="btn sm ghost">Notice Disc.</button>
