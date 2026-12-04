@@ -276,21 +276,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     // 7. Fast-Forward Billing Cycle by 15 Days (Single Subscriber)
     if (isset($_POST['fast_forward_sub'])) {
+    // 7. Rewind All Active Cycles by 1 Day
+    if (isset($_POST['rewind_day_all'])) {
         try {
-            $sub_id = (int)$_POST['subscriptions_id'];
-            $stmt = $pdo->prepare("UPDATE subscriptions SET due_date = (due_date - INTERVAL '15 days')::DATE WHERE subscriptions_id = :id");
-            $stmt->execute([':id' => $sub_id]);
-            $message = "Billing cycle fast-forwarded by 15 days for subscription #{$sub_id}.";
+            $pdo->exec("UPDATE subscriptions SET due_date = (due_date + INTERVAL '1 day')::DATE WHERE COALESCE(status, 'Active') != 'Disconnected'");
+            $message = "Rewound billing cycles back by 1 day.";
         } catch (\PDOException $e) {
-            $error = "Failed to fast-forward cycle: " . $e->getMessage();
+            $error = "Failed to rewind billing cycles: " . $e->getMessage();
         }
     }
 
-    // 8. Fast-Forward All Active Cycles by 15 Days
-    if (isset($_POST['fast_forward_all'])) {
+    // 8. Fast-Forward All Active Cycles by 1 Day
+    if (isset($_POST['fast_forward_day_all'])) {
         try {
-            $pdo->exec("UPDATE subscriptions SET due_date = (due_date - INTERVAL '15 days')::DATE WHERE COALESCE(status, 'Active') != 'Disconnected'");
-            $message = "All active billing cycles fast-forwarded by 15 days.";
+            $pdo->exec("UPDATE subscriptions SET due_date = (due_date - INTERVAL '1 day')::DATE WHERE COALESCE(status, 'Active') != 'Disconnected'");
+            $message = "Fast-forwarded billing cycles by 1 day.";
         } catch (\PDOException $e) {
             $error = "Failed to fast-forward billing cycles: " . $e->getMessage();
         }
@@ -588,7 +588,10 @@ $hLast30 = max(18, (int)round(($colLast30 / $maxCol) * 115));
                     <div class="row gap-8">
                         <input type="text" class="inp" placeholder="Search clients" data-table-search="#clientsTable">
                         <form action="admin_dashboard.php" method="POST">
-                            <button type="submit" name="fast_forward_all" class="btn ghost" title="Advance billing cycle by 15 days">Fast-Forward +15d</button>
+                            <button type="submit" name="rewind_day_all" class="btn ghost" title="Rewind billing cycle back by 1 day">&laquo; Day Back (-1d)</button>
+                        </form>
+                        <form action="admin_dashboard.php" method="POST">
+                            <button type="submit" name="fast_forward_day_all" class="btn ghost" title="Advance billing cycle forward by 1 day">Fast-Forward Day (+1d) &raquo;</button>
                         </form>
                         <form action="admin_dashboard.php" method="POST">
                             <button type="submit" name="send_bulk_due_notices" class="btn">Send Bulk Due Notices</button>
@@ -647,10 +650,6 @@ $hLast30 = max(18, (int)round(($colLast30 / $maxCol) * 115));
                                     </td>
                                     <td class="r">
                                         <div class="action-row">
-                                            <form action="admin_dashboard.php" method="POST">
-                                                <input type="hidden" name="subscriptions_id" value="<?= (int)$client['subscriptions_id'] ?>">
-                                                <button type="submit" name="fast_forward_sub" class="btn sm ghost" title="Advance billing cycle by 15 days">&raquo; +15d</button>
-                                            </form>
                                             <form action="admin_dashboard.php" method="POST">
                                                 <input type="hidden" name="subscriptions_id" value="<?= (int)$client['subscriptions_id'] ?>">
                                                 <button type="submit" name="send_disconnection_notice" class="btn sm ghost">Notice Disc.</button>
