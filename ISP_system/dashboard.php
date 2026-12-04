@@ -1,6 +1,7 @@
 <?php
 session_start();
 require_once 'db.php';
+require_once 'mailer.php';
 
 // 1. Security Check
 if (!isset($_SESSION['user_id'])) {
@@ -13,6 +14,9 @@ if (isset($_SESSION['user_role']) && $_SESSION['user_role'] === 'admin') {
     header("Location: admin_dashboard.php");
     exit;
 }
+
+// Automatically dispatch any unsent due-date reminders (once per cycle)
+runAutoDueNotices($pdo);
 
 try {
     // 3. Fetch Client Info & Subscription Details

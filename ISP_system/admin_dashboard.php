@@ -65,6 +65,12 @@ $message = '';
 $error = '';
 $baseUrl = getIspBaseUrl();
 
+// Automatically dispatch any unsent due-date reminders (once per cycle)
+$autoSentCount = runAutoDueNotices($pdo);
+if ($autoSentCount > 0) {
+    $message = "Auto-due check: {$autoSentCount} due date reminder email(s) sent automatically via Brevo.";
+}
+
 // Handle Actions
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     

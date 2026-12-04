@@ -68,4 +68,55 @@ function getIspBaseUrl(): string {
     $defaultBase = $scheme . '://' . ($_SERVER['HTTP_HOST'] ?? 'localhost') . rtrim(dirname($_SERVER['SCRIPT_NAME']), '/\\');
     return rtrim(getenv('APP_URL') ?: $defaultBase, '/');
 }
+
+/**
+ * Automatically send due-date reminder emails once per billing cycle
+ * for any active subscription due within 3 days that hasn't been notified yet.
+ * Grace period and disconnection remain strictly manual in Admin Dashboard.
+ */
+function runAutoDueNotices(PDO $pdo): int {
+    try {
+        $stmt = $pdo->query("
+            SELECT s.subscriptions_id, s.monthly_bill, s.due_date, u.fullname, u.email, p.name AS promo_name
+            FROM subscriptions s
+            JOIN users u ON s.user_id = u.user_id
+            JOIN promos p ON s.promo_id = p.promos_id
+            WHERE s.due_date <= CURRENT_DATE + INTERVAL '3 days'
+              AND COALESCE(s.grace_notice_sent, false) = false
+              AND COALESCE(s.status, 'Active') != 'Disconnected'
+              AND u.role != 'admin'
+        ");
+        $dueClients = $stmt->fetchAll();
+
+        if (empty($dueClients)) {
+            return 0;
+        }
+
+        $baseUrl = getIspBaseUrl();
+        $markStmt = $pdo->prepare("UPDATE subscriptions SET grace_notice_sent = true WHERE subscriptions_id = :id");
+        $sentCount = 0;
+
+        foreach ($dueClients as $dc) {
+            // Mark notified immediately so it only fires once per billing cycle
+            $markStmt->execute([':id' => $dc['subscriptions_id']]);
+
+            $ok = sendIspEmail(
+                $dc['email'],
+                $dc['fullname'],
+                "Payment Due Reminder - XREADYSAGE Mini ISP",
+                "Upcoming / Due Internet Bill",
+                "Hi <strong>" . htmlspecialchars($dc['fullname']) . "</strong>,<br><br>This is an automated reminder for your <strong>" . htmlspecialchars($dc['promo_name']) . "</strong> subscription.<br>Amount Due: <strong>₱" . number_format((float)$dc['monthly_bill'], 2) . "</strong><br>Due Date: <strong>" . date('M d, Y', strtotime($dc['due_date'])) . "</strong><br><br>Please settle your balance on or before the due date to avoid service interruption.",
+                "Pay Bill Now",
+                $baseUrl . "/pay_bill.php"
+            );
+            if ($ok) {
+                $sentCount++;
+            }
+        }
+
+        return $sentCount;
+    } catch (\Throwable $e) {
+        return 0;
+    }
+}
 ?>
