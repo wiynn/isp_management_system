@@ -1,16 +1,17 @@
 <?php
 session_start();
 require_once 'db.php';
+require_once 'mailer.php';
 
 $message = '';
 $error = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $email = trim($_POST['email']);
+    $email = trim($_POST['email'] ?? '');
 
     if (!empty($email)) {
         try {
-            $stmt = $pdo->prepare("SELECT user_id FROM users WHERE email = :email");
+            $stmt = $pdo->prepare("SELECT user_id, fullname, email FROM users WHERE email = :email");
             $stmt->execute([':email' => $email]);
             $user = $stmt->fetch();
 
@@ -25,8 +26,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 ");
                 $update->execute([':token' => $reset_token, ':uid' => $user['user_id']]);
 
-                $reset_link = "http://localhost/ISP_system/reset_password.php?token=" . $reset_token;
-                $message = "Password reset link generated: <br><a href='{$reset_link}' target='_blank' class='link-primary'>Click here to reset password</a>";
+                $baseUrl = getIspBaseUrl();
+                $reset_link = $baseUrl . "/reset_password.php?token=" . urlencode($reset_token);
+                $recipientName = $user['fullname'] ?: 'Subscriber';
+
+                $sent = sendIspEmail(
+                    $user['email'],
+                    $recipientName,
+                    "Reset Your XREADYSAGE Mini ISP Password",
+                    "Password Reset Request",
+                    "Hi <strong>" . htmlspecialchars($recipientName) . "</strong>,<br><br>We received a request to reset the password for your XREADYSAGE Mini ISP account. Click the button below to set a new password. This link will expire in <strong>1 hour</strong>.<br><br><span style='font-size:12px;color:#64748b;'>Or copy and paste this link into your browser:<br>{$reset_link}</span>",
+                    "Reset Password",
+                    $reset_link
+                );
+
+                if ($sent) {
+                    $message = "A password reset link has been sent to <strong>" . htmlspecialchars($user['email']) . "</strong>. Please check your inbox (and Spam folder).";
+                } else {
+                    $message = "Password reset link generated: <br><a href='{$reset_link}' target='_blank' class='link-primary'>Click here to reset password</a>";
+                }
             } else {
                 $error = "No account found with that email address.";
             }
