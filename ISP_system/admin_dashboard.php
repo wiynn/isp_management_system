@@ -300,7 +300,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 
-    // 9. Change Admin Password
+    // 9. Update Admin Recovery Email
+    if (isset($_POST['update_admin_email'])) {
+        $new_email = trim($_POST['admin_email'] ?? '');
+        if (!filter_var($new_email, FILTER_VALIDATE_EMAIL)) {
+            $error = "Please enter a valid email address.";
+        } else {
+            try {
+                $chk = $pdo->prepare("SELECT user_id FROM users WHERE email = :email AND user_id != :id");
+                $chk->execute([':email' => $new_email, ':id' => (int)$_SESSION['user_id']]);
+                if ($chk->fetch()) {
+                    $error = "That email address is already used by another account.";
+                } else {
+                    $updEmail = $pdo->prepare("UPDATE users SET email = :email WHERE user_id = :id AND role = 'admin'");
+                    $updEmail->execute([':email' => $new_email, ':id' => (int)$_SESSION['user_id']]);
+                    $message = "Admin recovery email updated to {$new_email}. You can now use 'Forgot Admin Password?' anytime.";
+                }
+            } catch (\PDOException $e) {
+                $error = "Failed to update admin email: " . $e->getMessage();
+            }
+        }
+    }
+
+    // 10. Change Admin Password
     if (isset($_POST['change_admin_password'])) {
         $current_password = $_POST['current_password'] ?? '';
         $new_password     = $_POST['new_password'] ?? '';
@@ -332,6 +354,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 try {
+    // Fetch current admin email for Security settings
+    $admEmailStmt = $pdo->prepare("SELECT email FROM users WHERE user_id = :id");
+    $admEmailStmt->execute([':id' => (int)$_SESSION['user_id']]);
+    $currentAdminEmail = $admEmailStmt->fetchColumn() ?: '';
+
     // Fetch Subscribed Clients & Calculate Grace Period Dates
     $clientsSql = "SELECT 
                     s.subscriptions_id,
@@ -483,7 +510,7 @@ $hLast30 = max(18, (int)round(($colLast30 / $maxCol) * 115));
             </div>
             <div class="row gap-8">
                 <a href="admin_dashboard.php" class="btn sm ghost">Refresh</a>
-                <div class="usr" style="cursor:pointer;" data-nav-view="settings" title="Change Admin Password">
+                <div class="usr" style="cursor:pointer;" data-nav-view="settings" title="Change Admin Email or Password">
                     <i><?= htmlspecialchars($initial) ?></i>
                     <div>
                         <b><?= htmlspecialchars($displayName) ?></b>
@@ -839,23 +866,36 @@ $hLast30 = max(18, (int)round(($colLast30 / $maxCol) * 115));
                 </div>
             </div>
 
-            <!-- VIEW 6: ADMIN SECURITY / CHANGE PASSWORD -->
+            <!-- VIEW 6: ADMIN SECURITY / EMAIL & PASSWORD -->
             <div data-pane="settings" hidden>
-                <div class="gl card" style="max-width:480px;">
-                    <h3>Change Admin Password</h3>
-                    <small>Update the password used to sign in to the Administrator Portal.</small>
-                    <form action="admin_dashboard.php" method="POST" class="mt-20">
-                        <label>Current Password
-                            <input type="password" name="current_password" required>
-                        </label>
-                        <label>New Password (min. 6 characters)
-                            <input type="password" name="new_password" required>
-                        </label>
-                        <label>Confirm New Password
-                            <input type="password" name="confirm_password" required>
-                        </label>
-                        <button type="submit" name="change_admin_password" class="btn block mt-14">Update Admin Password</button>
-                    </form>
+                <div class="grid2">
+                    <div class="gl card">
+                        <h3>Admin Recovery Email</h3>
+                        <small>Set your real Gmail address so you can reset your password anytime using "Forgot Admin Password?".</small>
+                        <form action="admin_dashboard.php" method="POST" class="mt-20">
+                            <label>Admin Email Address
+                                <input type="email" name="admin_email" value="<?= htmlspecialchars($currentAdminEmail) ?>" required>
+                            </label>
+                            <button type="submit" name="update_admin_email" class="btn block ghost mt-14">Save Admin Email</button>
+                        </form>
+                    </div>
+
+                    <div class="gl card">
+                        <h3>Change Admin Password</h3>
+                        <small>Update the password used to sign in to the Administrator Portal.</small>
+                        <form action="admin_dashboard.php" method="POST" class="mt-20">
+                            <label>Current Password
+                                <input type="password" name="current_password" required>
+                            </label>
+                            <label>New Password (min. 6 characters)
+                                <input type="password" name="new_password" required>
+                            </label>
+                            <label>Confirm New Password
+                                <input type="password" name="confirm_password" required>
+                            </label>
+                            <button type="submit" name="change_admin_password" class="btn block mt-14">Update Admin Password</button>
+                        </form>
+                    </div>
                 </div>
             </div>
         </section>
