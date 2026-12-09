@@ -161,7 +161,7 @@ $initial = function_exists('mb_substr')
                 <p><?= date('M d, Y') ?></p>
             </div>
             <div class="row gap-8">
-                <a href="profile.php" class="usr">
+                <a href="profile.php" class="usr" style="text-decoration:none; color:inherit;">
                     <i><?= htmlspecialchars($initial) ?></i>
                     <div>
                         <b><?= htmlspecialchars($displayName) ?></b>
@@ -173,6 +173,10 @@ $initial = function_exists('mb_substr')
         </header>
 
         <section class="view">
+            <?php if (isset($_GET['plan_changed']) && $_GET['plan_changed'] === '1'): ?>
+                <div class="alert">Plan updated to <strong><?= htmlspecialchars($subscription['promo_name']) ?></strong>. Please submit your payment below to activate your new billing cycle.</div>
+            <?php endif; ?>
+
             <?php if ($error): ?>
                 <div class="alert bad"><?= htmlspecialchars($error) ?></div>
             <?php endif; ?>

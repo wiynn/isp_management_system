@@ -80,7 +80,8 @@ foreach ($transactions as $tItem) {
     }
 }
 $paidRecently = ($latestCompletedTxn !== null && (time() - strtotime($latestCompletedTxn['created_at'])) <= 30 * 86400);
-$isDonePaying = ($hasPlan && $paidRecently && ($daysLeft === null || $daysLeft > 0));
+$coversCurrentPlan = ($latestCompletedTxn !== null && (float)$latestCompletedTxn['amount'] >= (float)$client['monthly_bill']);
+$isDonePaying = ($hasPlan && $paidRecently && $coversCurrentPlan && ($daysLeft === null || $daysLeft > 0));
 $hasPendingPayment = ($latestTxn && $latestTxn['status'] === 'Pending');
 $hasRejectedPayment = ($latestTxn && $latestTxn['status'] === 'Failed');
 
