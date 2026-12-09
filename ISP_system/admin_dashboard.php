@@ -299,6 +299,36 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $error = "Failed to fast-forward billing cycles: " . $e->getMessage();
         }
     }
+
+    // 9. Change Admin Password
+    if (isset($_POST['change_admin_password'])) {
+        $current_password = $_POST['current_password'] ?? '';
+        $new_password     = $_POST['new_password'] ?? '';
+        $confirm_password = $_POST['confirm_password'] ?? '';
+
+        if (strlen($new_password) < 6) {
+            $error = "New password must be at least 6 characters long.";
+        } elseif ($new_password !== $confirm_password) {
+            $error = "New passwords do not match.";
+        } else {
+            try {
+                $pwdStmt = $pdo->prepare("SELECT password FROM users WHERE user_id = :id AND role = 'admin'");
+                $pwdStmt->execute([':id' => (int)$_SESSION['user_id']]);
+                $hash = $pwdStmt->fetchColumn();
+
+                if (!$hash || !password_verify($current_password, $hash)) {
+                    $error = "Current admin password is incorrect.";
+                } else {
+                    $newHash = password_hash($new_password, PASSWORD_DEFAULT);
+                    $updPwd = $pdo->prepare("UPDATE users SET password = :pwd WHERE user_id = :id");
+                    $updPwd->execute([':pwd' => $newHash, ':id' => (int)$_SESSION['user_id']]);
+                    $message = "Admin password updated successfully.";
+                }
+            } catch (\PDOException $e) {
+                $error = "Failed to update admin password: " . $e->getMessage();
+            }
+        }
+    }
 }
 
 try {
@@ -439,6 +469,7 @@ $hLast30 = max(18, (int)round(($colLast30 / $maxCol) * 115));
             <button type="button" class="nv" data-nav-view="billing"><svg class="ic" viewBox="0 0 24 24"><path d="M2 6h20v12H2zM2 10h20"/></svg>Billing</button>
             <button type="button" class="nv" data-nav-view="overdue"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>Overdue</button>
             <button type="button" class="nv" data-nav-view="reports"><svg class="ic" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8M10 9H8"/></svg>Reports</button>
+            <button type="button" class="nv" data-nav-view="settings"><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>Security</button>
         </nav>
         <div class="sp"></div>
         <a href="logout.php" class="nv"><svg class="ic" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>Sign out</a>
@@ -452,7 +483,7 @@ $hLast30 = max(18, (int)round(($colLast30 / $maxCol) * 115));
             </div>
             <div class="row gap-8">
                 <a href="admin_dashboard.php" class="btn sm ghost">Refresh</a>
-                <div class="usr">
+                <div class="usr" style="cursor:pointer;" data-nav-view="settings" title="Change Admin Password">
                     <i><?= htmlspecialchars($initial) ?></i>
                     <div>
                         <b><?= htmlspecialchars($displayName) ?></b>
@@ -807,6 +838,26 @@ $hLast30 = max(18, (int)round(($colLast30 / $maxCol) * 115));
                     </div>
                 </div>
             </div>
+
+            <!-- VIEW 6: ADMIN SECURITY / CHANGE PASSWORD -->
+            <div data-pane="settings" hidden>
+                <div class="gl card" style="max-width:480px;">
+                    <h3>Change Admin Password</h3>
+                    <small>Update the password used to sign in to the Administrator Portal.</small>
+                    <form action="admin_dashboard.php" method="POST" class="mt-20">
+                        <label>Current Password
+                            <input type="password" name="current_password" required>
+                        </label>
+                        <label>New Password (min. 6 characters)
+                            <input type="password" name="new_password" required>
+                        </label>
+                        <label>Confirm New Password
+                            <input type="password" name="confirm_password" required>
+                        </label>
+                        <button type="submit" name="change_admin_password" class="btn block mt-14">Update Admin Password</button>
+                    </form>
+                </div>
+            </div>
         </section>
     </main>
 
@@ -817,6 +868,7 @@ $hLast30 = max(18, (int)round(($colLast30 / $maxCol) * 115));
         <button type="button" class="bn" data-nav-view="billing"><svg class="ic" viewBox="0 0 24 24"><path d="M2 6h20v12H2zM2 10h20"/></svg><span>Billing</span></button>
         <button type="button" class="bn" data-nav-view="overdue"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg><span>Overdue</span></button>
         <button type="button" class="bn" data-nav-view="reports"><svg class="ic" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8M10 9H8"/></svg><span>Reports</span></button>
+        <button type="button" class="bn" data-nav-view="settings"><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg><span>Security</span></button>
     </nav>
 </div>
 
@@ -842,7 +894,8 @@ $hLast30 = max(18, (int)round(($colLast30 / $maxCol) * 115));
         billing: 'Billing',
         overdue: 'Overdue & Disconnections',
         disconnected: 'Disconnected Accounts',
-        reports: 'Reports'
+        reports: 'Reports',
+        settings: 'Security & Password'
     };
 
     const panes = document.querySelectorAll('[data-pane]');
