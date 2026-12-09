@@ -74,6 +74,63 @@ if ($autoSentCount > 0) {
 // Handle Actions
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     
+    // 0. Save E-Wallet QR Codes & Account Info (stored in PostgreSQL payment_settings table)
+    if (isset($_POST['save_ewallet_settings'])) {
+        try {
+            $pdo->exec("
+                CREATE TABLE IF NOT EXISTS payment_settings (
+                    id INT PRIMARY KEY DEFAULT 1,
+                    gcash_name VARCHAR(120),
+                    gcash_number VARCHAR(50),
+                    gcash_qr TEXT,
+                    maya_name VARCHAR(120),
+                    maya_number VARCHAR(50),
+                    maya_qr TEXT
+                )
+            ");
+            $pdo->exec("INSERT INTO payment_settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING");
+
+            $gName = trim($_POST['gcash_name'] ?? 'XREADYSAGE Mini ISP');
+            $gNum  = trim($_POST['gcash_number'] ?? '0917-000-0000');
+            $mName = trim($_POST['maya_name'] ?? 'XREADYSAGE Mini ISP');
+            $mNum  = trim($_POST['maya_number'] ?? '0918-000-0000');
+
+            $curStmt = $pdo->query("SELECT gcash_qr, maya_qr FROM payment_settings WHERE id = 1");
+            $curRow = $curStmt->fetch() ?: ['gcash_qr' => null, 'maya_qr' => null];
+            $gQr = $curRow['gcash_qr'];
+            $mQr = $curRow['maya_qr'];
+
+            if (isset($_FILES['gcash_qr_file']) && $_FILES['gcash_qr_file']['error'] === UPLOAD_ERR_OK) {
+                $ext = strtolower(pathinfo($_FILES['gcash_qr_file']['name'], PATHINFO_EXTENSION));
+                if (in_array($ext, ['jpg', 'jpeg', 'png', 'webp'])) {
+                    $mime = ($ext === 'jpg') ? 'image/jpeg' : 'image/' . $ext;
+                    $gQr = 'data:' . $mime . ';base64,' . base64_encode(file_get_contents($_FILES['gcash_qr_file']['tmp_name']));
+                }
+            }
+            if (isset($_FILES['maya_qr_file']) && $_FILES['maya_qr_file']['error'] === UPLOAD_ERR_OK) {
+                $ext = strtolower(pathinfo($_FILES['maya_qr_file']['name'], PATHINFO_EXTENSION));
+                if (in_array($ext, ['jpg', 'jpeg', 'png', 'webp'])) {
+                    $mime = ($ext === 'jpg') ? 'image/jpeg' : 'image/' . $ext;
+                    $mQr = 'data:' . $mime . ';base64,' . base64_encode(file_get_contents($_FILES['maya_qr_file']['tmp_name']));
+                }
+            }
+
+            $upWallet = $pdo->prepare("
+                UPDATE payment_settings
+                SET gcash_name = :gn, gcash_number = :gnum, gcash_qr = :gqr,
+                    maya_name = :mn, maya_number = :mnum, maya_qr = :mqr
+                WHERE id = 1
+            ");
+            $upWallet->execute([
+                ':gn' => $gName, ':gnum' => $gNum, ':gqr' => $gQr,
+                ':mn' => $mName, ':mnum' => $mNum, ':mqr' => $mQr
+            ]);
+            $message = "GCash and Maya QR payment settings saved successfully!";
+        } catch (\PDOException $e) {
+            $error = "Failed to save e-wallet settings: " . $e->getMessage();
+        }
+    }
+
     // 1. Approve / Reject Payments
     if (isset($_POST['action'], $_POST['transaction_id']) && in_array($_POST['action'], ['Completed', 'Failed'])) {
         try {
@@ -358,6 +415,28 @@ try {
     $admEmailStmt = $pdo->prepare("SELECT email FROM users WHERE user_id = :id");
     $admEmailStmt->execute([':id' => (int)$_SESSION['user_id']]);
     $currentAdminEmail = $admEmailStmt->fetchColumn() ?: '';
+
+    // Fetch saved E-Wallet QR settings if table exists
+    $walletSettings = [
+        'gcash_name' => getenv('GCASH_ACCOUNT_NAME') ?: 'XREADYSAGE Mini ISP',
+        'gcash_number' => getenv('GCASH_ACCOUNT_NUMBER') ?: '0917-000-0000',
+        'gcash_qr' => '',
+        'maya_name' => getenv('MAYA_ACCOUNT_NAME') ?: 'XREADYSAGE Mini ISP',
+        'maya_number' => getenv('MAYA_ACCOUNT_NUMBER') ?: '0918-000-0000',
+        'maya_qr' => ''
+    ];
+    try {
+        $wsStmt = $pdo->query("SELECT * FROM payment_settings WHERE id = 1");
+        $wsRow = $wsStmt->fetch();
+        if ($wsRow) {
+            if (!empty($wsRow['gcash_name'])) $walletSettings['gcash_name'] = $wsRow['gcash_name'];
+            if (!empty($wsRow['gcash_number'])) $walletSettings['gcash_number'] = $wsRow['gcash_number'];
+            if (!empty($wsRow['gcash_qr'])) $walletSettings['gcash_qr'] = $wsRow['gcash_qr'];
+            if (!empty($wsRow['maya_name'])) $walletSettings['maya_name'] = $wsRow['maya_name'];
+            if (!empty($wsRow['maya_number'])) $walletSettings['maya_number'] = $wsRow['maya_number'];
+            if (!empty($wsRow['maya_qr'])) $walletSettings['maya_qr'] = $wsRow['maya_qr'];
+        }
+    } catch (\Throwable $ignored) {}
 
     // Fetch Subscribed Clients & Calculate Grace Period Dates
     $clientsSql = "SELECT 
@@ -868,6 +947,44 @@ $hLast30 = max(18, (int)round(($colLast30 / $maxCol) * 115));
 
             <!-- VIEW 6: ADMIN SECURITY / EMAIL & PASSWORD -->
             <div data-pane="settings" hidden>
+                <div class="gl card" style="margin-bottom:18px;">
+                    <h3>GCash &amp; Maya QR Payment Settings</h3>
+                    <small>Upload your GCash and Maya QR codes so subscribers can scan and pay directly on the Pay Bill page.</small>
+                    <form action="admin_dashboard.php" method="POST" enctype="multipart/form-data" class="mt-20">
+                        <div class="grid2">
+                            <div>
+                                <label>GCash Account Name
+                                    <input type="text" name="gcash_name" value="<?= htmlspecialchars($walletSettings['gcash_name']) ?>" required>
+                                </label>
+                                <label>GCash Mobile Number
+                                    <input type="text" name="gcash_number" value="<?= htmlspecialchars($walletSettings['gcash_number']) ?>" required>
+                                </label>
+                                <label>Upload GCash QR Image (PNG/JPG)
+                                    <input type="file" name="gcash_qr_file" accept="image/*" class="file-input">
+                                </label>
+                                <?php if (!empty($walletSettings['gcash_qr'])): ?>
+                                    <img src="<?= htmlspecialchars($walletSettings['gcash_qr']) ?>" alt="Current GCash QR" style="width:110px; height:110px; object-fit:contain; border-radius:10px; border:1px solid rgba(148,163,184,.35); margin-top:8px; background:#fff; padding:4px;">
+                                <?php endif; ?>
+                            </div>
+                            <div>
+                                <label>Maya Account Name
+                                    <input type="text" name="maya_name" value="<?= htmlspecialchars($walletSettings['maya_name']) ?>" required>
+                                </label>
+                                <label>Maya Mobile Number
+                                    <input type="text" name="maya_number" value="<?= htmlspecialchars($walletSettings['maya_number']) ?>" required>
+                                </label>
+                                <label>Upload Maya QR Image (PNG/JPG)
+                                    <input type="file" name="maya_qr_file" accept="image/*" class="file-input">
+                                </label>
+                                <?php if (!empty($walletSettings['maya_qr'])): ?>
+                                    <img src="<?= htmlspecialchars($walletSettings['maya_qr']) ?>" alt="Current Maya QR" style="width:110px; height:110px; object-fit:contain; border-radius:10px; border:1px solid rgba(148,163,184,.35); margin-top:8px; background:#fff; padding:4px;">
+                                <?php endif; ?>
+                            </div>
+                        </div>
+                        <button type="submit" name="save_ewallet_settings" class="btn block mt-14">Save QR Codes &amp; Wallet Info</button>
+                    </form>
+                </div>
+
                 <div class="grid2">
                     <div class="gl card">
                         <h3>Admin Recovery Email</h3>

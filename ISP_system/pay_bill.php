@@ -11,11 +11,26 @@ if (!isset($_SESSION['user_id'])) {
 $user_id = $_SESSION['user_id'];
 $error = '';
 
-// Optional E-Wallet Account Details from Environment Variables (with clean defaults)
+// Load E-Wallet Account Details & QR Codes from database (with env/default fallback)
 $gcashName   = getenv('GCASH_ACCOUNT_NAME') ?: 'XREADYSAGE Mini ISP';
 $gcashNumber = getenv('GCASH_ACCOUNT_NUMBER') ?: '0917-000-0000';
+$gcashQr     = getenv('GCASH_QR_URL') ?: 'gcash_qr.png';
 $mayaName    = getenv('MAYA_ACCOUNT_NAME') ?: 'XREADYSAGE Mini ISP';
 $mayaNumber  = getenv('MAYA_ACCOUNT_NUMBER') ?: '0918-000-0000';
+$mayaQr      = getenv('MAYA_QR_URL') ?: 'maya_qr.png';
+
+try {
+    $wsStmt = $pdo->query("SELECT * FROM payment_settings WHERE id = 1");
+    $wsRow = $wsStmt->fetch();
+    if ($wsRow) {
+        if (!empty($wsRow['gcash_name'])) $gcashName = $wsRow['gcash_name'];
+        if (!empty($wsRow['gcash_number'])) $gcashNumber = $wsRow['gcash_number'];
+        if (!empty($wsRow['gcash_qr'])) $gcashQr = $wsRow['gcash_qr'];
+        if (!empty($wsRow['maya_name'])) $mayaName = $wsRow['maya_name'];
+        if (!empty($wsRow['maya_number'])) $mayaNumber = $wsRow['maya_number'];
+        if (!empty($wsRow['maya_qr'])) $mayaQr = $wsRow['maya_qr'];
+    }
+} catch (\Throwable $ignored) {}
 
 // 1. Fetch Client Subscription Details
 try {
@@ -209,11 +224,18 @@ $initial = function_exists('mb_substr')
                     <!-- Dynamic E-Wallet Account Instructions -->
                     <div id="ewalletInfoBox" class="alert" style="display:none; margin-bottom:16px;">
                         <strong id="ewalletTitle">GCash Payment Instructions</strong>
-                        <p style="margin:6px 0 0; font-size:13px;">
-                            Account Name: <strong id="ewalletAccName"><?= htmlspecialchars($gcashName) ?></strong><br>
-                            Mobile Number: <strong id="ewalletAccNum"><?= htmlspecialchars($gcashNumber) ?></strong><br>
-                            Amount to Send: <strong>₱<?= number_format($subscription['monthly_bill'], 2) ?></strong>
-                        </p>
+                        <div style="display:flex; flex-wrap:wrap; align-items:center; gap:16px; margin-top:10px;">
+                            <div id="ewalletQrWrap" style="background:#ffffff; padding:8px; border-radius:12px; border:1px solid rgba(148,163,184,.35); text-align:center;">
+                                <img id="ewalletQrImg" src="<?= htmlspecialchars($gcashQr) ?>" alt="E-Wallet QR Code" style="width:150px; height:150px; object-fit:contain; display:block; border-radius:8px;">
+                                <small style="display:block; margin-top:4px; font-size:11px; color:#475569;">Scan to Pay</small>
+                            </div>
+                            <p style="margin:0; font-size:13px; line-height:1.6;">
+                                Account Name: <strong id="ewalletAccName"><?= htmlspecialchars($gcashName) ?></strong><br>
+                                Mobile Number: <strong id="ewalletAccNum"><?= htmlspecialchars($gcashNumber) ?></strong><br>
+                                Amount to Send: <strong>₱<?= number_format($subscription['monthly_bill'], 2) ?></strong><br>
+                                <span style="font-size:12px; opacity:.85;">Scan the QR code or send via mobile number, then upload your receipt below.</span>
+                            </p>
+                        </div>
                     </div>
 
                     <!-- Proof upload: shown for GCash / Maya -->
@@ -248,12 +270,14 @@ $initial = function_exists('mb_substr')
         GCash: {
             title: 'GCash Payment Instructions',
             name: <?= json_encode($gcashName) ?>,
-            number: <?= json_encode($gcashNumber) ?>
+            number: <?= json_encode($gcashNumber) ?>,
+            qr: <?= json_encode($gcashQr) ?>
         },
         Maya: {
             title: 'Maya Payment Instructions',
             name: <?= json_encode($mayaName) ?>,
-            number: <?= json_encode($mayaNumber) ?>
+            number: <?= json_encode($mayaNumber) ?>,
+            qr: <?= json_encode($mayaQr) ?>
         }
     };
 
@@ -262,9 +286,17 @@ $initial = function_exists('mb_substr')
     const titleEl = document.getElementById('ewalletTitle');
     const nameEl = document.getElementById('ewalletAccName');
     const numEl = document.getElementById('ewalletAccNum');
+    const qrWrap = document.getElementById('ewalletQrWrap');
+    const qrImg = document.getElementById('ewalletQrImg');
     const fileInput = document.getElementById('payment_proof');
     const statusEl = document.getElementById('compressStatus');
     const previewImg = document.getElementById('proofPreviewImg');
+
+    if (qrImg) {
+        qrImg.addEventListener('error', function () {
+            qrWrap.style.display = 'none';
+        });
+    }
 
     radios.forEach(function (radio) {
         radio.addEventListener('change', function () {
@@ -272,6 +304,10 @@ $initial = function_exists('mb_substr')
                 titleEl.textContent = walletData[radio.value].title;
                 nameEl.textContent = walletData[radio.value].name;
                 numEl.textContent = walletData[radio.value].number;
+                if (qrImg && walletData[radio.value].qr) {
+                    qrWrap.style.display = 'block';
+                    qrImg.src = walletData[radio.value].qr;
+                }
                 infoBox.style.display = 'block';
             } else {
                 infoBox.style.display = 'none';
