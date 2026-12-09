@@ -335,11 +335,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 
-    // 7. Rewind All Active Cycles by Custom Days
+    // 7. Update Admin Recovery Email
     if (isset($_POST['rewind_day_all'])) {
         $shiftDays = max(1, min(365, (int)($_POST['shift_days'] ?? 1)));
         try {
-            $pdo->exec("UPDATE subscriptions SET due_date = (due_date + INTERVAL '{$shiftDays} days')::DATE WHERE COALESCE(status, 'Active') != 'Disconnected'");
+            $pdo->exec("
+                UPDATE subscriptions 
+                SET due_date = (due_date + INTERVAL '{$shiftDays} days')::DATE,
+                    grace_notice_sent = CASE 
+                        WHEN (due_date + INTERVAL '{$shiftDays} days')::DATE > CURRENT_DATE + INTERVAL '3 days' THEN false 
+                        ELSE grace_notice_sent 
+                    END,
+                    disconnection_notice_sent = CASE 
+                        WHEN (due_date + INTERVAL '{$shiftDays} days')::DATE >= CURRENT_DATE THEN false 
+                        ELSE disconnection_notice_sent 
+                    END
+                WHERE COALESCE(status, 'Active') != 'Disconnected'
+            ");
             $message = "Rewound billing cycles back by {$shiftDays} day(s).";
         } catch (\PDOException $e) {
             $error = "Failed to rewind billing cycles: " . $e->getMessage();
@@ -733,11 +745,6 @@ $hLast30 = max(18, (int)round(($colLast30 / $maxCol) * 115));
                     </div>
                     <div class="row gap-8">
                         <input type="text" class="inp" placeholder="Search clients" data-table-search="#clientsTable">
-                        <form action="admin_dashboard.php" method="POST" class="action-row">
-                            <button type="submit" name="rewind_day_all" class="btn ghost" title="Rewind billing cycles back">&laquo; Day Back</button>
-                            <input type="number" name="shift_days" value="1" min="1" max="365" class="grace-input" title="Number of days to shift" required>
-                            <button type="submit" name="fast_forward_day_all" class="btn ghost" title="Fast-forward billing cycles">Fast-Forward &raquo;</button>
-                        </form>
                         <form action="admin_dashboard.php" method="POST">
                             <button type="submit" name="send_bulk_due_notices" class="btn">Send Bulk Due Notices</button>
                         </form>
@@ -775,7 +782,8 @@ $hLast30 = max(18, (int)round(($colLast30 / $maxCol) * 115));
                                     <td data-l="Monthly Bill">₱<?= number_format($client['monthly_bill'], 2) ?></td>
                                     <td data-l="Due Date">
                                         <strong><?= htmlspecialchars($client['due_date']) ?></strong>
-                                        <?php if (!empty($client['grace_notice_sent'])): ?>
+                                        <?php $isWithinDueWindow = (!$isDisconnectedRow && strtotime($client['due_date']) <= strtotime('+3 days')); ?>
+                                        <?php if (!empty($client['grace_notice_sent']) && $isWithinDueWindow): ?>
                                             <span class="chip Pending">Due notice sent</span>
                                         <?php endif; ?>
                                     </td>
