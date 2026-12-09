@@ -193,7 +193,7 @@ $initial = function_exists('mb_substr')
                     <h3>⚠️ Service Temporarily Disconnected</h3>
                     <p>Your broadband service has been disconnected due to an unpaid balance past the grace period date. Please submit a payment immediately to request reconnection.</p>
                 </div>
-            <?php elseif (!empty($client['disconnection_notice_sent'])): ?>
+            <?php elseif (!empty($client['disconnection_notice_sent']) && !$isDonePaying && $daysLeft !== null && $daysLeft < 0): ?>
                 <div class="alert">
                     <strong>Notice of Disconnection:</strong> Your grace period has expired. Please settle your bill immediately to avoid account suspension.
                 </div>

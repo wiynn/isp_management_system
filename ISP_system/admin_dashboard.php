@@ -195,11 +195,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (isset($_POST['send_disconnection_notice'])) {
         try {
             $sub_id = (int)$_POST['subscriptions_id'];
-            $stmt = $pdo->prepare("UPDATE subscriptions SET disconnection_notice_sent = true WHERE subscriptions_id = :id");
-            $stmt->execute([':id' => $sub_id]);
 
             $cStmt = $pdo->prepare("
-                SELECT s.monthly_bill, s.due_date, s.grace_days, u.fullname, u.email, p.name AS promo_name
+                SELECT s.monthly_bill, s.due_date, s.grace_days, s.status, u.fullname, u.email, p.name AS promo_name
                 FROM subscriptions s
                 JOIN users u ON s.user_id = u.user_id
                 JOIN promos p ON s.promo_id = p.promos_id
@@ -208,8 +206,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $cStmt->execute([':id' => $sub_id]);
             $cInfo = $cStmt->fetch();
 
-            $emailNote = '';
-            if ($cInfo) {
+            if (!$cInfo || $cInfo['status'] === 'Disconnected' || strtotime($cInfo['due_date']) >= strtotime('today')) {
+                $error = "Cannot send a Notice of Disconnection to an account that is Active / Paid.";
+            } else {
+                $stmt = $pdo->prepare("UPDATE subscriptions SET disconnection_notice_sent = true WHERE subscriptions_id = :id");
+                $stmt->execute([':id' => $sub_id]);
+
                 $sent = sendIspEmail(
                     $cInfo['email'],
                     $cInfo['fullname'],
@@ -220,9 +222,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $baseUrl . "/pay_bill.php"
                 );
                 $emailNote = $sent ? " Email sent to {$cInfo['email']}." : "";
+                $message = "Notice of Disconnection issued to client." . $emailNote;
             }
-
-            $message = "Notice of Disconnection issued to client." . $emailNote;
         } catch (\PDOException $e) {
             $error = "Failed to send disconnection notice: " . $e->getMessage();
         }
@@ -233,11 +234,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         try {
             $sub_id = (int)$_POST['subscriptions_id'];
             
-            $stmt = $pdo->prepare("SELECT user_id FROM subscriptions WHERE subscriptions_id = :id");
+            $stmt = $pdo->prepare("SELECT user_id, due_date, status FROM subscriptions WHERE subscriptions_id = :id");
             $stmt->execute([':id' => $sub_id]);
-            $uid = $stmt->fetchColumn();
+            $subCheck = $stmt->fetch();
 
-            if ($uid) {
+            if (!$subCheck || $subCheck['status'] === 'Disconnected' || strtotime($subCheck['due_date']) >= strtotime('today')) {
+                $error = "Cannot disconnect an account that is Active / Paid.";
+            } else {
+                $uid = (int)$subCheck['user_id'];
                 $stmt1 = $pdo->prepare("UPDATE subscriptions SET status = 'Disconnected' WHERE subscriptions_id = :id");
                 $stmt1->execute([':id' => $sub_id]);
 
@@ -657,17 +661,19 @@ $hLast30 = max(18, (int)round(($colLast30 / $maxCol) * 115));
                                     </td>
                                     <td class="r">
                                         <div class="action-row">
-                                            <?php if (!$isDisconnectedRow): ?>
+                                            <?php if ($isPastDueRow): ?>
                                                 <form action="admin_dashboard.php" method="POST">
                                                     <input type="hidden" name="subscriptions_id" value="<?= (int)$client['subscriptions_id'] ?>">
                                                     <button type="submit" name="send_disconnection_notice" class="btn sm ghost">Notice Disc.</button>
                                                 </form>
                                                 <button type="button" class="btn sm danger" data-confirm-disconnect="<?= (int)$client['subscriptions_id'] ?>" data-client-name="<?= htmlspecialchars($client['fullname']) ?>">Disconnect</button>
-                                            <?php else: ?>
+                                            <?php elseif ($isDisconnectedRow): ?>
                                                 <form action="admin_dashboard.php" method="POST">
                                                     <input type="hidden" name="subscriptions_id" value="<?= (int)$client['subscriptions_id'] ?>">
                                                     <button type="submit" name="reconnect_client" class="btn sm btn-success">Reconnect</button>
                                                 </form>
+                                            <?php else: ?>
+                                                <span class="mut">Up to date</span>
                                             <?php endif; ?>
                                         </div>
                                     </td>
