@@ -226,14 +226,17 @@ $initial = function_exists('mb_substr')
                         <strong id="ewalletTitle">GCash Payment Instructions</strong>
                         <div style="display:flex; flex-wrap:wrap; align-items:center; gap:16px; margin-top:10px;">
                             <div id="ewalletQrWrap" style="background:#ffffff; padding:8px; border-radius:12px; border:1px solid rgba(148,163,184,.35); text-align:center;">
-                                <img id="ewalletQrImg" src="<?= htmlspecialchars($gcashQr) ?>" alt="E-Wallet QR Code" style="width:150px; height:150px; object-fit:contain; display:block; border-radius:8px;">
-                                <small style="display:block; margin-top:4px; font-size:11px; color:#475569;">Scan to Pay</small>
+                                <img id="ewalletQrImg" src="<?= htmlspecialchars($gcashQr) ?>" alt="E-Wallet QR Code" title="Click to enlarge QR code" style="width:150px; height:150px; object-fit:contain; display:block; border-radius:8px; cursor:zoom-in;">
+                                <div style="display:flex; flex-direction:column; gap:4px; margin-top:6px;">
+                                    <small style="font-size:11px; color:#475569;">Tap QR to enlarge</small>
+                                    <a id="ewalletQrDownload" href="<?= htmlspecialchars($gcashQr) ?>" download="XREADYSAGE_GCash_QR.png" class="btn sm ghost" style="padding:4px 8px; font-size:11px; justify-content:center;">Download QR</a>
+                                </div>
                             </div>
                             <p style="margin:0; font-size:13px; line-height:1.6;">
                                 Account Name: <strong id="ewalletAccName"><?= htmlspecialchars($gcashName) ?></strong><br>
                                 Mobile Number: <strong id="ewalletAccNum"><?= htmlspecialchars($gcashNumber) ?></strong><br>
                                 Amount to Send: <strong>₱<?= number_format($subscription['monthly_bill'], 2) ?></strong><br>
-                                <span style="font-size:12px; opacity:.85;">Scan the QR code or send via mobile number, then upload your receipt below.</span>
+                                <span style="font-size:12px; opacity:.85;">Scan or download the QR code, then upload your receipt below.</span>
                             </p>
                         </div>
                     </div>
@@ -263,18 +266,37 @@ $initial = function_exists('mb_substr')
     </nav>
 </div>
 
+<!-- Full-Size QR Lightbox Modal -->
+<div class="ov" id="qrLightboxModal" style="display:none;" hidden>
+    <div class="gl md" style="text-align:center; max-width:380px;">
+        <h3 id="qrModalTitle" style="margin-bottom:12px;">GCash QR Code</h3>
+        <div style="background:#ffffff; padding:12px; border-radius:14px; border:1px solid rgba(148,163,184,.35); display:inline-block;">
+            <img id="qrModalImg" src="" alt="Full Size QR Code" style="width:260px; height:260px; object-fit:contain; display:block; border-radius:8px;">
+        </div>
+        <p class="mut mt-14" id="qrModalDetails" style="font-size:13px;"></p>
+        <div class="row gap-8 mt-14" style="justify-content:center;">
+            <a id="qrModalDownload" href="" download="QR_Code.png" class="btn">Download QR</a>
+            <button type="button" class="btn ghost" id="closeQrModalBtn">Close</button>
+        </div>
+    </div>
+</div>
+
 <script src="script.js?v=1.0"></script>
 <script>
 (function () {
     const walletData = {
         GCash: {
             title: 'GCash Payment Instructions',
+            modalTitle: 'GCash QR Code',
+            filename: 'XREADYSAGE_GCash_QR.png',
             name: <?= json_encode($gcashName) ?>,
             number: <?= json_encode($gcashNumber) ?>,
             qr: <?= json_encode($gcashQr) ?>
         },
         Maya: {
             title: 'Maya Payment Instructions',
+            modalTitle: 'Maya QR Code',
+            filename: 'XREADYSAGE_Maya_QR.png',
             name: <?= json_encode($mayaName) ?>,
             number: <?= json_encode($mayaNumber) ?>,
             qr: <?= json_encode($mayaQr) ?>
@@ -288,25 +310,62 @@ $initial = function_exists('mb_substr')
     const numEl = document.getElementById('ewalletAccNum');
     const qrWrap = document.getElementById('ewalletQrWrap');
     const qrImg = document.getElementById('ewalletQrImg');
+    const qrDownload = document.getElementById('ewalletQrDownload');
+    const qrModal = document.getElementById('qrLightboxModal');
+    const qrModalTitle = document.getElementById('qrModalTitle');
+    const qrModalImg = document.getElementById('qrModalImg');
+    const qrModalDetails = document.getElementById('qrModalDetails');
+    const qrModalDownload = document.getElementById('qrModalDownload');
+    const closeQrModalBtn = document.getElementById('closeQrModalBtn');
     const fileInput = document.getElementById('payment_proof');
     const statusEl = document.getElementById('compressStatus');
     const previewImg = document.getElementById('proofPreviewImg');
 
+    let activeWallet = walletData.GCash;
+
     if (qrImg) {
         qrImg.addEventListener('error', function () {
             qrWrap.style.display = 'none';
+        });
+        qrImg.addEventListener('click', function () {
+            if (!activeWallet || !activeWallet.qr) return;
+            qrModalTitle.textContent = activeWallet.modalTitle;
+            qrModalImg.src = activeWallet.qr;
+            qrModalDetails.textContent = activeWallet.name + ' (' + activeWallet.number + ')';
+            qrModalDownload.href = activeWallet.qr;
+            qrModalDownload.setAttribute('download', activeWallet.filename);
+            qrModal.hidden = false;
+            qrModal.style.display = 'grid';
+        });
+    }
+
+    if (closeQrModalBtn && qrModal) {
+        closeQrModalBtn.addEventListener('click', function () {
+            qrModal.hidden = true;
+            qrModal.style.display = 'none';
+        });
+        qrModal.addEventListener('click', function (e) {
+            if (e.target === qrModal) {
+                qrModal.hidden = true;
+                qrModal.style.display = 'none';
+            }
         });
     }
 
     radios.forEach(function (radio) {
         radio.addEventListener('change', function () {
             if (walletData[radio.value]) {
-                titleEl.textContent = walletData[radio.value].title;
-                nameEl.textContent = walletData[radio.value].name;
-                numEl.textContent = walletData[radio.value].number;
-                if (qrImg && walletData[radio.value].qr) {
+                activeWallet = walletData[radio.value];
+                titleEl.textContent = activeWallet.title;
+                nameEl.textContent = activeWallet.name;
+                numEl.textContent = activeWallet.number;
+                if (qrImg && activeWallet.qr) {
                     qrWrap.style.display = 'block';
-                    qrImg.src = walletData[radio.value].qr;
+                    qrImg.src = activeWallet.qr;
+                }
+                if (qrDownload && activeWallet.qr) {
+                    qrDownload.href = activeWallet.qr;
+                    qrDownload.setAttribute('download', activeWallet.filename);
                 }
                 infoBox.style.display = 'block';
             } else {
