@@ -450,6 +450,36 @@ try {
         }
     } catch (\Throwable $ignored) {}
 
+    // Detect optional columns (created date + location) so the dashboard works with any schema
+    $dbCols = [];
+    try {
+        $colStmt = $pdo->query("SELECT table_name, column_name FROM information_schema.columns
+                                WHERE table_schema = current_schema() AND table_name IN ('users', 'subscriptions')");
+        foreach ($colStmt->fetchAll() as $colRow) {
+            $dbCols[$colRow['table_name']][] = $colRow['column_name'];
+        }
+    } catch (\Throwable $ignored) {}
+
+    $pickCol = function (array $candidates) use ($dbCols) {
+        foreach (['u' => 'users', 's' => 'subscriptions'] as $alias => $table) {
+            foreach ($candidates as $c) {
+                if (in_array($c, $dbCols[$table] ?? [], true)) {
+                    return $alias . '.' . $c;
+                }
+            }
+        }
+        return null;
+    };
+    $joinedCol = $pickCol(['created_at', 'registered_at', 'date_registered', 'date_created']);
+    $latCol    = $pickCol(['latitude', 'lat']);
+    $lngCol    = $pickCol(['longitude', 'lng', 'lon', 'long']);
+    $addrCol   = $pickCol(['address', 'home_address', 'installation_address', 'full_address', 'location']);
+
+    $joinedSel = $joinedCol ? "CAST($joinedCol AS TEXT) AS joined_at" : "NULL AS joined_at";
+    $latSel    = $latCol    ? "CAST($latCol AS TEXT) AS loc_lat"     : "NULL AS loc_lat";
+    $lngSel    = $lngCol    ? "CAST($lngCol AS TEXT) AS loc_lng"     : "NULL AS loc_lng";
+    $addrSel   = $addrCol   ? "CAST($addrCol AS TEXT) AS loc_address" : "NULL AS loc_address";
+
     // Fetch Subscribed Clients & Calculate Grace Period Dates
     $clientsSql = "SELECT 
                     s.subscriptions_id,
@@ -467,7 +497,11 @@ try {
                     u.fullname,
                     u.email,
                     p.name AS promo_name,
-                    p.speed_mbps
+                    p.speed_mbps,
+                    $joinedSel,
+                    $latSel,
+                    $lngSel,
+                    $addrSel
                    FROM subscriptions s
                    JOIN users u ON s.user_id = u.user_id
                    JOIN promos p ON s.promo_id = p.promos_id
@@ -476,6 +510,24 @@ try {
                      CASE WHEN s.status = 'Disconnected' OR u.status = 'Disconnected' THEN 0 ELSE 1 END,
                      s.due_date ASC";
     $subscriberRecords = $pdo->query($clientsSql)->fetchAll();
+
+    // New subscriber = joined within the last 7 days.
+    // If the database has no created-date column, fall back to the 3 most recently added subscriptions.
+    $newWindowDays = 7;
+    $newCutoffTs = strtotime("-{$newWindowDays} days");
+    $latestSubIds = array_map('intval', array_column($subscriberRecords, 'subscriptions_id'));
+    rsort($latestSubIds);
+    $latestSubIds = array_slice($latestSubIds, 0, 3);
+    $newSubscribersCount = 0;
+    foreach ($subscriberRecords as $i => $rec) {
+        if (!empty($rec['joined_at'])) {
+            $isNewSub = (strtotime($rec['joined_at']) >= $newCutoffTs);
+        } else {
+            $isNewSub = in_array((int)$rec['subscriptions_id'], $latestSubIds, true);
+        }
+        $subscriberRecords[$i]['is_new'] = $isNewSub;
+        if ($isNewSub) $newSubscribersCount++;
+    }
 
     // Fetch All Transactions
     $txnSql = "SELECT t.*, u.fullname 
@@ -743,10 +795,10 @@ $hLast30 = max(18, (int)round(($colLast30 / $maxCol) * 115));
                         <h3 id="clientsHeading">Subscribed Clients Tracking</h3>
                         <small id="clientsSubheading">Manage subscriber plans, grace periods, and account status.</small>
                     </div>
-                    <div class="row gap-8">
+                    <div class="row gap-8 bulk-tools">
                         <input type="text" class="inp" placeholder="Search clients" data-table-search="#clientsTable">
-                        <form action="admin_dashboard.php" method="POST">
-                            <button type="submit" name="send_bulk_due_notices" class="btn">Send Bulk Due Notices</button>
+                        <form action="admin_dashboard.php" method="POST" class="bulk-form">
+                            <button type="submit" name="send_bulk_due_notices" class="btn bulk-btn">Send Bulk Due Notices</button>
                         </form>
                     </div>
                 </div>
@@ -772,11 +824,35 @@ $hLast30 = max(18, (int)round(($colLast30 / $maxCol) * 115));
                                     $isPastDueRow = (!$isDisconnectedRow && strtotime($client['due_date']) < strtotime('today'));
                                     $isOverdueRow = ($isDisconnectedRow || $isPastDueRow);
                                     $displayStatus = $isDisconnectedRow ? 'Disconnected' : ($isPastDueRow ? 'Overdue' : $client['sub_status']);
+
+                                    $isNewClient = !empty($client['is_new']);
+                                    $locLat = trim((string)($client['loc_lat'] ?? ''));
+                                    $locLng = trim((string)($client['loc_lng'] ?? ''));
+                                    $locAddr = trim((string)($client['loc_address'] ?? ''));
+                                    $hasCoords = (is_numeric($locLat) && is_numeric($locLng)
+                                                  && abs((float)$locLat) <= 90 && abs((float)$locLng) <= 180);
+                                    if (!$hasCoords) { $locLat = ''; $locLng = ''; }
+                                    $hasLocation = ($hasCoords || $locAddr !== '');
                                 ?>
-                                <tr data-overdue="<?= $isOverdueRow ? '1' : '0' ?>" data-disconnected="<?= $isDisconnectedRow ? '1' : '0' ?>">
+                                <tr class="<?= $isNewClient ? 'new-sub' : '' ?>" data-new="<?= $isNewClient ? '1' : '0' ?>" data-overdue="<?= $isOverdueRow ? '1' : '0' ?>" data-disconnected="<?= $isDisconnectedRow ? '1' : '0' ?>">
                                     <td data-l="Client">
-                                        <strong><?= htmlspecialchars($client['fullname']) ?></strong>
+                                        <div class="client-name">
+                                            <strong><?= htmlspecialchars($client['fullname']) ?></strong>
+                                            <?php if ($isNewClient): ?>
+                                                <span class="chip New">New</span>
+                                            <?php endif; ?>
+                                        </div>
                                         <small><?= htmlspecialchars($client['email']) ?></small>
+                                        <button type="button"
+                                                class="btn sm ghost loc-btn<?= $hasLocation ? '' : ' is-empty' ?>"
+                                                data-see-location
+                                                data-client-name="<?= htmlspecialchars($client['fullname']) ?>"
+                                                data-lat="<?= htmlspecialchars($locLat) ?>"
+                                                data-lng="<?= htmlspecialchars($locLng) ?>"
+                                                data-address="<?= htmlspecialchars($locAddr) ?>">
+                                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13S3 17 3 10a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+                                            See location
+                                        </button>
                                     </td>
                                     <td data-l="Plan"><?= htmlspecialchars($client['promo_name']) ?> (<?= htmlspecialchars($client['speed_mbps']) ?> Mbps)</td>
                                     <td data-l="Monthly Bill">₱<?= number_format($client['monthly_bill'], 2) ?></td>
@@ -1050,6 +1126,22 @@ $hLast30 = max(18, (int)round(($colLast30 / $maxCol) * 115));
     </div>
 </div>
 
+<!-- Subscriber Location Modal -->
+<div class="ov" id="locationModal" style="display: none;" hidden>
+    <div class="gl md loc-md">
+        <h3>Subscriber Location</h3>
+        <p class="mut mt-14"><strong id="locClientLabel">Subscriber</strong><br><span id="locAddressLabel"></span></p>
+        <div class="loc-map" id="locMapWrap">
+            <iframe id="locMapFrame" title="Subscriber location map" loading="lazy" referrerpolicy="no-referrer-when-downgrade" allowfullscreen></iframe>
+        </div>
+        <p class="mut loc-empty" id="locEmpty" hidden>No location is saved for this subscriber yet.</p>
+        <div class="row end gap-8 loc-actions">
+            <a id="locOpenLink" class="btn ghost" href="#" target="_blank" rel="noopener">Open in Google Maps</a>
+            <button type="button" class="btn" id="closeLocationBtn">Close</button>
+        </div>
+    </div>
+</div>
+
 <script src="script.js?v=1.0"></script>
 <script>
 (function () {
@@ -1145,6 +1237,60 @@ $hLast30 = max(18, (int)round(($colLast30 / $maxCol) * 115));
             }
         });
     }
+
+    // See-location modal handlers
+    const locModal = document.getElementById('locationModal');
+    const locFrame = document.getElementById('locMapFrame');
+    const locWrap = document.getElementById('locMapWrap');
+    const locEmpty = document.getElementById('locEmpty');
+    const locName = document.getElementById('locClientLabel');
+    const locAddress = document.getElementById('locAddressLabel');
+    const locLink = document.getElementById('locOpenLink');
+    const locClose = document.getElementById('closeLocationBtn');
+
+    function closeLocation() {
+        locModal.hidden = true;
+        locModal.style.display = 'none';
+        locFrame.removeAttribute('src');
+    }
+
+    document.querySelectorAll('[data-see-location]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            const lat = (btn.getAttribute('data-lat') || '').trim();
+            const lng = (btn.getAttribute('data-lng') || '').trim();
+            const addr = (btn.getAttribute('data-address') || '').trim();
+            const query = (lat && lng) ? (lat + ',' + lng) : addr;
+
+            locName.textContent = btn.getAttribute('data-client-name') || 'Subscriber';
+            locAddress.textContent = addr;
+
+            if (query) {
+                locFrame.src = 'https://maps.google.com/maps?q=' + encodeURIComponent(query) + '&z=17&output=embed';
+                locLink.href = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(query);
+                locLink.hidden = false;
+                locWrap.hidden = false;
+                locEmpty.hidden = true;
+            } else {
+                locFrame.removeAttribute('src');
+                locLink.hidden = true;
+                locWrap.hidden = true;
+                locEmpty.hidden = false;
+            }
+
+            locModal.hidden = false;
+            locModal.style.display = 'grid';
+        });
+    });
+
+    if (locClose) locClose.addEventListener('click', closeLocation);
+    if (locModal) {
+        locModal.addEventListener('click', function (e) {
+            if (e.target === locModal) closeLocation();
+        });
+    }
+    document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' && locModal && !locModal.hidden) closeLocation();
+    });
 
     setView('dashboard');
 })();
